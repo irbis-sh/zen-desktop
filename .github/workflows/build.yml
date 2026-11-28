@@ -28,7 +28,10 @@ jobs:
       matrix:
         include:
           - arch: amd64
-            runner: ubuntu-latest
+            # Not ubuntu-latest: GitHub's ubuntu-26.04 image builds C code for x86-64-v3, so the binary
+            # fails to start on CPUs without AVX2 (pre-Haswell). The build host's glibc also sets the
+            # minimum glibc users need, so move to a newer image deliberately.
+            runner: ubuntu-24.04
           - arch: arm64
             runner: ubuntu-24.04-arm
     steps:
