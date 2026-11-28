@@ -590,6 +590,78 @@ func TestHandleCNAMEsWithoutMatch(t *testing.T) {
 	}
 }
 
+func TestHandleRequestRedirectsOnlyPageLoads(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawURL   = "https://cdn.example.com/video?id=1&btag=x"
+		cleanURL = "https://cdn.example.com/video?id=1"
+	)
+	tests := []struct {
+		name         string
+		method       string
+		headers      http.Header
+		wantRedirect bool
+	}{
+		{name: "page load", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "form submission", method: http.MethodPost, headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}, "Origin": {"https://www.example.com"}}, wantRedirect: true},
+		{name: "frame", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "page load passed on by a service worker", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "page load passed on by a service worker in Firefox", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"same-origin"}}, wantRedirect: true},
+		{name: "same-origin fetch", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Site": {"same-origin"}}},
+		{name: "worker script", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"worker"}, "Sec-Fetch-Mode": {"same-origin"}}},
+		{name: "fetch with credentials", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Origin": {"https://www.example.com"}}},
+		{name: "preflight", method: http.MethodOptions, headers: http.Header{"Sec-Fetch-Mode": {"cors"}, "Origin": {"https://www.example.com"}, "Access-Control-Request-Method": {"PUT"}}},
+		{name: "WebSocket handshake", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"websocket"}, "Sec-Fetch-Mode": {"websocket"}, "Connection": {"Upgrade"}, "Upgrade": {"websocket"}}},
+		{name: "no Fetch Metadata", method: http.MethodGet, headers: http.Header{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			nr := networkrules.New()
+			if _, err := nr.ParseRule("$removeparam=btag", nil); err != nil {
+				t.Fatalf("ParseRule: %v", err)
+			}
+			obs := &requestObserver{}
+			f, err := NewFilter(nr, fakeInjector{}, &fakeStore{}, obs, fakeWhitelist{})
+			if err != nil {
+				t.Fatalf("NewFilter: %v", err)
+			}
+			req := httptest.NewRequest(tt.method, rawURL, nil)
+			req.Header = tt.headers
+
+			res, err := f.HandleRequest(req, process.Info{})
+			if err != nil {
+				t.Fatalf("HandleRequest: %v", err)
+			}
+
+			wantEvent := requestEvent{kind: "modify", url: rawURL}
+			if tt.wantRedirect {
+				wantEvent = requestEvent{kind: "redirect", url: rawURL, to: cleanURL}
+				if res == nil || res.StatusCode != http.StatusTemporaryRedirect || res.Header.Get("Location") != cleanURL {
+					t.Fatalf("HandleRequest = %+v, want a 307 to %s", res, cleanURL)
+				}
+				for name := range res.Header {
+					if strings.HasPrefix(name, "Access-Control-") {
+						t.Errorf("redirect has header %s, want no CORS headers", name)
+					}
+				}
+			} else {
+				if res != nil {
+					t.Errorf("HandleRequest = %d response, want nil", res.StatusCode)
+				}
+				if got := req.URL.String(); got != cleanURL {
+					t.Errorf("forwarded URL = %s, want %s", got, cleanURL)
+				}
+			}
+			if want := []requestEvent{wantEvent}; !slices.Equal(obs.events, want) {
+				t.Errorf("observer got %+v, want %+v", obs.events, want)
+			}
+		})
+	}
+}
+
 func newTestFilter(t *testing.T, store *fakeStore) (*Filter, *fakeNetworkRules) {
 	t.Helper()
 	rules := &fakeNetworkRules{}
@@ -828,4 +900,25 @@ func (o *cnameObserver) got() []cnameBlock {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return slices.Clone(o.blocks)
+}
+
+type requestEvent struct {
+	kind, url, to string
+}
+
+// requestObserver records the redirects and in-place modifications it is told about.
+// Each test gives a filter its own observer and calls the filter from one goroutine, so
+// it needs no lock.
+type requestObserver struct {
+	fakeObserver
+
+	events []requestEvent
+}
+
+func (o *requestObserver) OnFilterRedirect(_, url, to, _ string, _ []rule.Rule, _ process.Info) {
+	o.events = append(o.events, requestEvent{kind: "redirect", url: url, to: to})
+}
+
+func (o *requestObserver) OnFilterModify(_, url, _ string, _ []rule.Rule, _ process.Info) {
+	o.events = append(o.events, requestEvent{kind: "modify", url: url})
 }

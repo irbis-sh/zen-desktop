@@ -20,7 +20,7 @@ func TestPatternlessRemoveParam(t *testing.T) {
 		rules   []string
 		url     string
 		headers http.Header
-		// wantURL is the redirect URL, or "" if the request isn't changed.
+		// wantURL is the URL ModifyReq rewrites the request to, or "" if it isn't changed.
 		wantURL string
 		// wantApplied is the raw text of the applied rules, in order.
 		wantApplied []string
@@ -223,9 +223,9 @@ func TestPatternlessRemoveParam(t *testing.T) {
 			check := func(t *testing.T) {
 				t.Helper()
 
-				applied, _, redirectURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers.Clone()))
-				if redirectURL != tt.wantURL {
-					t.Errorf("redirectURL = %q, want %q", redirectURL, tt.wantURL)
+				applied, _, newURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers.Clone()))
+				if newURL != tt.wantURL {
+					t.Errorf("new URL = %q, want %q", newURL, tt.wantURL)
 				}
 				var got []string
 				for _, r := range applied {
@@ -255,9 +255,9 @@ func TestPatternlessRemoveParamParsedAfterCompact(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	applied, _, redirectURL := nr.ModifyReq(newTestRequest(t, "https://example.com/?a=1&b=2&c=3", nil))
-	if want := "https://example.com/?c=3"; redirectURL != want {
-		t.Errorf("redirectURL = %q, want %q", redirectURL, want)
+	applied, _, newURL := nr.ModifyReq(newTestRequest(t, "https://example.com/?a=1&b=2&c=3", nil))
+	if want := "https://example.com/?c=3"; newURL != want {
+		t.Errorf("new URL = %q, want %q", newURL, want)
 	}
 	got := make([]string, 0, len(applied))
 	for _, r := range applied {
