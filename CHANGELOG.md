@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.31.1
+
+### What's New
+
+* **TikTok videos play again**
+  We fixed an issue that was preventing TikTok videos from playing with Zen on.
+* **Zen starts on older Linux PCs again**
+  Zen v0.30.0 didn't start on some Linux PCs, mostly ones with older processors, and showed "CPU ISA level is lower than required". This is fixed. If you updated to v0.30.0 and Zen no longer starts, you'll need to reinstall it manually. Thanks to u/backoffu for reporting this!
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.30.0...v0.30.1
+
 ## v0.30.0
 
 ### What's New
