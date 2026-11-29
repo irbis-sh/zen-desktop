@@ -27,7 +27,7 @@ func New() *NetworkRules {
 	}
 }
 
-func (nr *NetworkRules) ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, redirectURL string) {
+func (nr *NetworkRules) ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, newURL string) {
 	reqURL := renderURLWithoutPort(req.URL)
 	reqType := contenttype.FromRequest(req)
 	matchReq := rulemodifiers.NewRequest(req)

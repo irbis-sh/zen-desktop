@@ -409,12 +409,12 @@ func TestExceptionRules(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, shouldBlock, redirectURL := nr.ModifyReq(newTestRequest(t, "https://example.com/?utm_source=ad&id=1", nil))
+		_, shouldBlock, newURL := nr.ModifyReq(newTestRequest(t, "https://example.com/?utm_source=ad&id=1", nil))
 		if shouldBlock {
 			t.Fatal("expected query modification rule not to block")
 		}
-		if redirectURL != "" {
-			t.Fatalf("redirect URL = %q, want empty", redirectURL)
+		if newURL != "" {
+			t.Fatalf("new URL = %q, want empty", newURL)
 		}
 	})
 
@@ -524,12 +524,12 @@ func TestExceptionConditions(t *testing.T) {
 	moatRules := []string{`||moatads.com^`, `@@||moatads.com^$script,domain=imsa.com|nascar.com`}
 
 	tests := []struct {
-		name         string
-		rules        []string
-		url          string
-		headers      http.Header
-		wantBlock    bool
-		wantRedirect string
+		name      string
+		rules     []string
+		url       string
+		headers   http.Header
+		wantBlock bool
+		wantURL   string
 	}{
 		{
 			name:  "scoped exception cancels broader primary",
@@ -596,11 +596,11 @@ func TestExceptionConditions(t *testing.T) {
 			headers: http.Header{"Referer": []string{"https://a.com/"}},
 		},
 		{
-			name:         "scoped action exception does not cancel query modification on other domains",
-			rules:        []string{`||example.com^$removeparam=utm_source`, `@@||example.com^$removeparam=utm_source,domain=a.com`},
-			url:          "https://example.com/?utm_source=ad&id=1",
-			headers:      http.Header{"Referer": []string{"https://b.com/"}},
-			wantRedirect: "https://example.com/?id=1",
+			name:    "scoped action exception does not cancel query modification on other domains",
+			rules:   []string{`||example.com^$removeparam=utm_source`, `@@||example.com^$removeparam=utm_source,domain=a.com`},
+			url:     "https://example.com/?utm_source=ad&id=1",
+			headers: http.Header{"Referer": []string{"https://b.com/"}},
+			wantURL: "https://example.com/?id=1",
 		},
 		{
 			// $domain is read from the Referer, so on a clicked navigation it names the page the
@@ -635,12 +635,12 @@ func TestExceptionConditions(t *testing.T) {
 				}
 			}
 
-			_, shouldBlock, redirectURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers))
+			_, shouldBlock, newURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers))
 			if shouldBlock != tt.wantBlock {
 				t.Errorf("shouldBlock = %t, want %t", shouldBlock, tt.wantBlock)
 			}
-			if redirectURL != tt.wantRedirect {
-				t.Errorf("redirect URL = %q, want %q", redirectURL, tt.wantRedirect)
+			if newURL != tt.wantURL {
+				t.Errorf("new URL = %q, want %q", newURL, tt.wantURL)
 			}
 		})
 	}
@@ -807,19 +807,19 @@ func TestUserActivatedNavigation(t *testing.T) {
 	documentExceptionRules := []string{`||example.com^`, `@@||example.com^$document`}
 
 	tests := []struct {
-		name         string
-		rules        []string
-		url          string
-		headers      http.Header
-		wantBlock    bool
-		wantRedirect string
+		name      string
+		rules     []string
+		url       string
+		headers   http.Header
+		wantBlock bool
+		wantURL   string
 	}{
 		{
-			name:         "untyped removeparam applies to clicked link",
-			rules:        []string{`||example.com^$removeparam=utm_source`},
-			url:          "https://example.com/?utm_source=news&id=1",
-			headers:      clickedLinkHeaders,
-			wantRedirect: "https://example.com/?id=1",
+			name:    "untyped removeparam applies to clicked link",
+			rules:   []string{`||example.com^$removeparam=utm_source`},
+			url:     "https://example.com/?utm_source=news&id=1",
+			headers: clickedLinkHeaders,
+			wantURL: "https://example.com/?id=1",
 		},
 		{
 			name:    "untyped block rule does not block clicked link",
@@ -867,12 +867,12 @@ func TestUserActivatedNavigation(t *testing.T) {
 				}
 			}
 
-			_, shouldBlock, redirectURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers))
+			_, shouldBlock, newURL := nr.ModifyReq(newTestRequest(t, tt.url, tt.headers))
 			if shouldBlock != tt.wantBlock {
 				t.Errorf("shouldBlock = %t, want %t", shouldBlock, tt.wantBlock)
 			}
-			if redirectURL != tt.wantRedirect {
-				t.Errorf("redirect URL = %q, want %q", redirectURL, tt.wantRedirect)
+			if newURL != tt.wantURL {
+				t.Errorf("new URL = %q, want %q", newURL, tt.wantURL)
 			}
 		})
 	}

@@ -39,7 +39,7 @@ type filterListStore interface {
 
 type networkRules interface {
 	ParseRule(rule string, filterName *string) (isException bool, err error)
-	ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, redirectURL string)
+	ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, newURL string)
 	ModifyRes(req *http.Request, res *http.Response) ([]rule.Rule, error)
 	MatchCNAMEs(req *http.Request, names []string) (name string, r rule.Rule, ok bool)
 	CreateBlockResponse(req *http.Request) *http.Response
@@ -395,10 +395,11 @@ func (f *Filter) markSeen(rule string) bool {
 
 // HandleRequest handles the given request by matching it against the filter rules.
 // If the request should be blocked, it returns a response that blocks the request. If the request should be modified, it modifies it in-place.
+// If a rule changes the URL of a page load, it returns a redirect to the new URL.
 func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*http.Response, error) {
 	initialURL := req.URL.String()
 
-	appliedRules, shouldBlock, redirectURL := f.networkRules.ModifyReq(req)
+	appliedRules, shouldBlock, newURL := f.networkRules.ModifyReq(req)
 	if shouldBlock {
 		f.actionObserver.OnFilterBlock(req.Method, initialURL, req.Header.Get("Referer"), appliedRules, processInfo)
 
@@ -418,9 +419,29 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 		return f.networkRules.CreateBlockResponse(req), nil
 	}
 
-	if redirectURL != "" {
-		f.actionObserver.OnFilterRedirect(req.Method, initialURL, redirectURL, req.Header.Get("Referer"), appliedRules, processInfo)
-		return f.networkRules.CreateRedirectResponse(req, redirectURL), nil
+	// ModifyReq has already rewritten req.URL. Only a page load is redirected to the
+	// new URL, so that the address bar and the page's own scripts don't see the removed
+	// parameters. Any other request is forwarded with the new URL instead. Browsers
+	// would reject a redirect we make up for several kinds of request: preflights and
+	// WebSocket handshakes can't be redirected, fetches can opt out of redirects, and a
+	// CORS request needs CORS headers on the redirect that match its credentials mode.
+	// Forwarding works for all of them.
+	//
+	// When a service worker passes a page load on with fetch(event.request), Chrome and
+	// Safari keep Sec-Fetch-Mode: navigate, but Firefox sends same-origin with
+	// Sec-Fetch-Dest: empty. The worker hands our redirect to the browser, which then
+	// loads the new URL. Fetches that page scripts make with mode: "same-origin" send
+	// the same headers and get the redirect too. They follow it unless they opt out of
+	// redirects: CORS doesn't apply to them, and the new URL has the same origin.
+	// Ordinary same-origin fetches use mode "cors" and are forwarded.
+	//
+	// Over plain HTTP, browsers send Fetch Metadata only to loopback addresses, so other
+	// plain-HTTP page loads keep their parameters in the address bar.
+	mode := req.Header.Get("Sec-Fetch-Mode")
+	isPageLoad := mode == "navigate" || (mode == "same-origin" && req.Header.Get("Sec-Fetch-Dest") == "empty")
+	if newURL != "" && isPageLoad {
+		f.actionObserver.OnFilterRedirect(req.Method, initialURL, newURL, req.Header.Get("Referer"), appliedRules, processInfo)
+		return f.networkRules.CreateRedirectResponse(req, newURL), nil
 	}
 
 	if len(appliedRules) > 0 {
