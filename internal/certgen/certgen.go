@@ -14,8 +14,6 @@ const (
 	// Considering that a single tls.Certificate is about 1.7KB, this means that the cache
 	// can store 5800 certificates in about 10MB of memory.
 	cacheMaxSize = 5800
-	// cacheCleanupInterval is the interval at which the cache is cleaned up.
-	cacheCleanupInterval = 5 * time.Minute
 )
 
 // certStore is an interface for getting the root CA.
@@ -59,7 +57,7 @@ func newCertGenerator(ca certstore.CA, orgName string, now func() time.Time) *Ce
 	}
 
 	return &CertGenerator{
-		cache:   newCertLRUCache(cacheMaxSize, cacheCleanupInterval),
+		cache:   newCertLRUCache(cacheMaxSize),
 		issuer:  iss,
 		orgName: orgName,
 		now:     now,
