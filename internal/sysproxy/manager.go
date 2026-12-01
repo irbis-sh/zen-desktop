@@ -173,5 +173,5 @@ func processPathForRequest(r *http.Request) string {
 		log.Printf("error finding PAC request process: %v", err)
 	}
 
-	return processInfo.ExecutablePath
+	return processInfo.AppExecutablePath
 }

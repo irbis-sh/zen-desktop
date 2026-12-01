@@ -10,13 +10,6 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/config"
 )
 
-const (
-	safariBundlePath = "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
-
-	// safariWebKitNetworkingPath is the path of a binary that makes requests on Safari.app's behalf on macOS.
-	safariWebKitNetworkingPath = "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
-)
-
 // Policy decides whether requests from a process should be proxied by Zen.
 //
 // Policy is immutable after construction and safe to use concurrently as a
@@ -71,9 +64,6 @@ func (p *Policy) addPath(path string) {
 
 	if runtime.GOOS == "darwin" && strings.HasSuffix(path, ".app") {
 		p.pathRoots = append(p.pathRoots, path)
-		if path == normalisePath(safariBundlePath) {
-			p.exactPaths[normalisePath(safariWebKitNetworkingPath)] = struct{}{}
-		}
 	} else {
 		p.exactPaths[path] = struct{}{}
 	}

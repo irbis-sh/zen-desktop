@@ -54,6 +54,7 @@ func FindByRequest(r *http.Request) (Info, error) {
 	if err != nil {
 		return info, fmt.Errorf("find executable path for pid %d: %v", pid, err)
 	}
+	info.AppExecutablePath = appExecutablePath(pid, info.ExecutablePath)
 
 	return info, nil
 }

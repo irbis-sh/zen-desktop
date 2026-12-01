@@ -128,6 +128,11 @@ func TestFindByRequest(t *testing.T) {
 		if got.info.ExecutablePath == "" {
 			t.Errorf("ExecutablePath = %q, want non-empty path", got.info.ExecutablePath)
 		}
+		// Routing reads only AppExecutablePath. The test binary isn't an XPC
+		// service, so it must match ExecutablePath on every OS.
+		if got.info.AppExecutablePath != got.info.ExecutablePath {
+			t.Errorf("AppExecutablePath = %q, want %q", got.info.AppExecutablePath, got.info.ExecutablePath)
+		}
 	})
 
 	t.Run("returns error for malformed RemoteAddr", func(t *testing.T) {

@@ -10,6 +10,11 @@ type PID int
 type Info struct {
 	PID            PID
 	ExecutablePath string
+	// AppExecutablePath is the executable of the app the process works for. It
+	// is the same as ExecutablePath, except on macOS for system services that
+	// run on an app's behalf, such as WebKit's networking process: there it is
+	// the executable of that app.
+	AppExecutablePath string
 }
 
 var (

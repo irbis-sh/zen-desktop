@@ -52,19 +52,3 @@ func TestDarwinAppBundleMatchesNestedExecutables(t *testing.T) {
 		t.Fatal(".app bundle should not match path prefixes outside the bundle")
 	}
 }
-
-func TestDarwinSafariAssociatedWebKitProcess(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS-specific test")
-	}
-
-	policy := NewPolicy(config.RoutingConfig{
-		Mode:     config.RoutingModeBlocklist,
-		AppPaths: []string{"/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"},
-	})
-
-	webkitPath := "/System/Volumes/Preboot/Cryptexes/Incoming/OS/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking"
-	if policy.ShouldProxy(webkitPath) {
-		t.Fatal("Safari selection should match the WebKit networking XPC process")
-	}
-}

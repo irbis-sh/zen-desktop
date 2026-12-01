@@ -197,7 +197,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	shouldProxy := true
 	if p.shouldProxy != nil && processInfo.PID != 0 {
-		shouldProxy = p.shouldProxy(processInfo.ExecutablePath)
+		shouldProxy = p.shouldProxy(processInfo.AppExecutablePath)
 	}
 
 	if r.Method == http.MethodConnect {
