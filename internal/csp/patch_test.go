@@ -263,6 +263,66 @@ func TestPatchHeaders_Meta(t *testing.T) {
 	})
 }
 
+func TestPatchMetaUntilBody(t *testing.T) {
+	t.Parallel()
+
+	const (
+		policy  = `<meta http-equiv="Content-Security-Policy" content="script-src 'self'">`
+		patched = `<meta http-equiv="Content-Security-Policy" content="script-src &#39;self&#39; &#39;nonce-NONCE&#39;">`
+	)
+
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "policy between head and body",
+			input: "<html><head></head>" + policy + "<body></body></html>",
+			want:  "<html><head></head>" + patched + "<body></body></html>",
+		},
+		{
+			name:  "policy after body",
+			input: "<html><head></head><body>" + policy + "</body></html>",
+			want:  "<html><head></head><body>" + policy + "</body></html>",
+		},
+		{
+			name:  "policy after self-closing body",
+			input: "<html><head></head><body/>" + policy,
+			want:  "<html><head></head><body/>" + policy,
+		},
+		{
+			name:  "policy after uppercase body with attributes",
+			input: "<html><head></head><BODY class=x>" + policy,
+			want:  "<html><head></head><BODY class=x>" + policy,
+		},
+		{
+			name:  "invalid markup after body",
+			input: "<head>" + policy + "</head><body><p <<x \xff\x00 </div>" + policy + "<div",
+			want:  "<head>" + patched + "</head><body><p <<x \xff\x00 </div>" + policy + "<div",
+		},
+		{
+			name:  "no body tag",
+			input: "<html><head></head><div></div>" + policy,
+			want:  "<html><head></head><div></div>" + patched,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// Split the input at every offset, so that at <body> the tokeniser has read ahead by every possible amount.
+			for i := 0; i <= len(tt.input); i++ {
+				src := io.MultiReader(strings.NewReader(tt.input[:i]), strings.NewReader(tt.input[i:]))
+				if got := patchHTML(t, src); got != tt.want {
+					t.Fatalf("split at %d: got %q, want %q", i, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func dirHasNonce(h http.Header, dir, nonce string) bool {
 	token := "'nonce-" + nonce + "'"
 	lines := h.Values("Content-Security-Policy")
@@ -282,4 +342,25 @@ func dirHasNonce(h http.Header, dir, nonce string) bool {
 		}
 	}
 	return false
+}
+
+func patchHTML(t *testing.T, src io.Reader) string {
+	t.Helper()
+
+	res := &http.Response{
+		Header: http.Header{},
+		Body:   io.NopCloser(src),
+	}
+	res.Header.Set("Content-Type", "text/html; charset=utf-8")
+
+	ops := []PatchOperation{{Nonce: "NONCE", Kind: Script, ResourceURL: testResourceURL}}
+	if err := PatchHeadersBatch(res, ops); err != nil {
+		t.Fatalf("patch headers: %v", err)
+	}
+
+	got, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	return string(got)
 }
