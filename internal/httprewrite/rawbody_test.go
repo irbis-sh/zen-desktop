@@ -3,7 +3,6 @@ package httprewrite_test
 import (
 	"bytes"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -73,7 +72,7 @@ func TestZstdRoundTrip(t *testing.T) {
 	t.Run("StreamRewriteHTML", func(t *testing.T) {
 		t.Parallel()
 
-		res := newZstdHTTPResponse(frame)
+		res := newEncodedHTTPResponse("zstd", frame)
 		err := httprewrite.StreamRewriteHTML(res, func(src io.ReadCloser, dst *io.PipeWriter) {
 			defer src.Close()
 			_, err := io.Copy(dst, src)
@@ -95,7 +94,7 @@ func TestZstdRoundTrip(t *testing.T) {
 	t.Run("BufferRewrite", func(t *testing.T) {
 		t.Parallel()
 
-		res := newZstdHTTPResponse(frame)
+		res := newEncodedHTTPResponse("zstd", frame)
 		if err := httprewrite.BufferRewrite(res, func(src []byte) []byte { return src }); err != nil {
 			t.Fatalf("BufferRewrite error: %v", err)
 		}
@@ -144,7 +143,7 @@ func TestZstdWindowLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			res := newZstdHTTPResponse(tt.frame)
+			res := newEncodedHTTPResponse("zstd", tt.frame)
 			err := httprewrite.BufferRewrite(res, func(src []byte) []byte { return src })
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("BufferRewrite error = %v, want error: %v", err, tt.wantErr)
@@ -163,8 +162,10 @@ func TestZstdStopReadingEarly(t *testing.T) {
 	frame := zstdStreamFrame(t, page, 8<<20)
 
 	// synctest.Test panics if any goroutine started in the bubble is still blocked when it returns.
+	// The test can run in parallel only because Close drops a decoder that stopped part-way. A decoder
+	// created here must never reach the idle list (see zstdDecoders).
 	synctest.Test(t, func(t *testing.T) {
-		res := newZstdHTTPResponse(frame)
+		res := newEncodedHTTPResponse("zstd", frame)
 		if err := httprewrite.AppendHTMLHeadContents(res, []byte("<script></script>")); err != nil {
 			t.Fatalf("AppendHTMLHeadContents error: %v", err)
 		}
@@ -175,36 +176,30 @@ func TestZstdStopReadingEarly(t *testing.T) {
 	})
 }
 
-func newZstdHTTPResponse(frame []byte) *http.Response {
-	res := newHTTPResponse(frame)
-	res.Header.Set("Content-Encoding", "zstd")
-	return res
-}
-
 // zstdStreamFrame compresses body as a stream and checks that the frame declares the given window.
 // The encoder only writes the requested window for bodies over about 128 KB. Smaller bodies get a
 // smaller window or a single-segment frame.
-func zstdStreamFrame(t *testing.T, body []byte, window int) []byte {
-	t.Helper()
+func zstdStreamFrame(tb testing.TB, body []byte, window int) []byte {
+	tb.Helper()
 
 	var buf bytes.Buffer
 	zw, err := zstd.NewWriter(&buf, zstd.WithWindowSize(window))
 	if err != nil {
-		t.Fatalf("create zstd writer: %v", err)
+		tb.Fatalf("create zstd writer: %v", err)
 	}
 	if _, err := zw.Write(body); err != nil {
-		t.Fatalf("zstd write: %v", err)
+		tb.Fatalf("zstd write: %v", err)
 	}
 	if err := zw.Close(); err != nil {
-		t.Fatalf("zstd close: %v", err)
+		tb.Fatalf("zstd close: %v", err)
 	}
 
 	var h zstd.Header
 	if err := h.Decode(buf.Bytes()); err != nil {
-		t.Fatalf("decode zstd header: %v", err)
+		tb.Fatalf("decode zstd header: %v", err)
 	}
 	if h.SingleSegment || h.WindowSize != uint64(window) { // #nosec G115 -- window is a positive size from the test
-		t.Fatalf("frame has single segment %v and window %d, want a stream frame with window %d", h.SingleSegment, h.WindowSize, window)
+		tb.Fatalf("frame has single segment %v and window %d, want a stream frame with window %d", h.SingleSegment, h.WindowSize, window)
 	}
 	return buf.Bytes()
 }
