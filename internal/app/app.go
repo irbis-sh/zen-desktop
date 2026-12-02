@@ -293,7 +293,7 @@ func (a *App) StartProxy() (err error) {
 		cnames = a.resolver.CNAMEs
 	}
 
-	a.proxy, err = proxy.NewProxy(filter, certGenerator, a.config.GetPort(), routingPolicy.ShouldProxy, constants.LocalEndpointHost, asset.NewHandler(assetInjector), netResolver, cnames)
+	a.proxy, err = proxy.NewProxy(filter, certGenerator, a.config.GetPort(), routingPolicy.Route, constants.LocalEndpointHost, asset.NewHandler(assetInjector), netResolver, cnames)
 	if err != nil {
 		return fmt.Errorf("create proxy: %v", err)
 	}
@@ -304,7 +304,7 @@ func (a *App) StartProxy() (err error) {
 	}
 
 	a.systemProxyManager.SetPACPort(a.config.GetPACPort())
-	if err := a.systemProxyManager.Set(port, a.config.GetIgnoredHosts(), routingPolicy.ShouldProxy); err != nil {
+	if err := a.systemProxyManager.Set(port, a.config.GetIgnoredHosts(), routingPolicy.Route); err != nil {
 		if errors.Is(err, sysproxy.ErrUnsupportedDesktopEnvironment) {
 			a.frontendEvents.OnUnsupportedDE(err)
 		} else {

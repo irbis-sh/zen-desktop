@@ -35,6 +35,11 @@ var (
 // The lookup is limited to XPC services. For other processes the responsible
 // process is whatever started them: curl run from Ghostty would count as
 // Ghostty, so selecting a terminal for routing would capture its commands.
+//
+// The limit doesn't help with apps started from a terminal, though. An XPC
+// service inherits its client's responsible process, so a web view in an app
+// run from Ghostty, as `wails dev` does, resolves to Ghostty. Apps opened from
+// Finder, the Dock or `open` resolve to themselves.
 func appExecutablePath(pid PID, executablePath string) string {
 	return resolveAppExecutablePath(pid, executablePath, responsiblePID, pidExecutablePath)
 }

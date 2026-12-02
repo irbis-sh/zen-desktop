@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// dial opens every upstream connection. With a resolver, it sends hosts that contain a
-// dot and aren't IP addresses to dnsDialer, and everything else to netDialer, which
-// uses the OS resolver.
+// dial opens every upstream connection for filtered traffic. With a resolver, it sends
+// hosts that contain a dot and aren't IP addresses to dnsDialer, and everything else to
+// netDialer, which uses the OS resolver.
 //
 // Hosts without a dot, such as "nas" or "localhost", stay with the OS: Go's resolver
 // would first try them under each search domain, and on a typical Mac that is "local",
