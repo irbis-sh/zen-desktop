@@ -562,6 +562,36 @@ func TestPatternMatching(t *testing.T) {
 	})
 }
 
+// TestWildcardWalksDoNotAllocate guards against a traverser created inside the
+// walk, which escapes to the heap once per nested walk. Every walk from the
+// root reaches the node for the leading "*", and its traverseWildcardTail
+// starts a nested walk wherever one of the node's child edges could begin: at
+// each later ".", "/" and "b" in the URL, and at each separator for the "^" in
+// "*^akira". On this tree that would be about 330 allocations per Get. If a Go
+// release starts moving the shared traverser to the heap, the fallback is to
+// drop traverser and pass the result slice down and back, the way append does.
+//
+// It doesn't call t.Parallel, because AllocsPerRun counts the allocations of
+// the whole process.
+func TestWildcardWalksDoNotAllocate(t *testing.T) {
+	tr := New[string]()
+	for _, p := range []string{"*.gif", "*/tags/*akira.js", "*bet*.jpg", "*^akira"} {
+		tr.Insert(p, p)
+	}
+	// No pattern matches, so Get has no result slice to allocate.
+	const url = "https://cdn.example.com/static/js/vendor.bundle.js?v=1.2.3&b=4"
+	if got := tr.Get(url); len(got) != 0 {
+		t.Fatalf("Get(%q) = %v, want no matches", url, got)
+	}
+
+	allocs := testing.AllocsPerRun(100, func() {
+		tr.Get(url)
+	})
+	if allocs != 0 {
+		t.Errorf("Get allocated %v times per run, want 0", allocs)
+	}
+}
+
 func buildTestTree(t *testing.T) *Tree[string] {
 	t.Helper()
 

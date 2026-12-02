@@ -135,6 +135,14 @@ func syntheticRules() []string {
 		"*$script,third-party,domain=ziperto.com",
 		"*$script,third-party,domain=apne.co",
 		"*$third-party,xmlhttprequest,domain=sanet.st",
+		// And four $domain-limited rules whose pattern starts with "*", all from
+		// AdGuard Base. Each of the dozens of walks per URL reaches their node,
+		// which starts a nested walk at each later ".", "/" and "b" in the URL,
+		// so with the default lists they take most of the rule tree's time.
+		"*.gif$domain=hanimesubth.com,image",
+		"*.gif^$domain=weimanga.com",
+		"*/tags/*akira.js$domain=akirabox.to",
+		"*bet*.jpg$domain=037hdmovie.com,~third-party",
 	)
 }
 
