@@ -64,13 +64,16 @@ tasks:
       - tasks/vm/vm.sh {{.CLI_ARGS}}
 
   pull-exclusions:
-    desc: Copy the latest lists from the zen-https-exclusions repository.
+    desc: 'Copy the latest lists from the zen-https-exclusions repository. To copy a specific commit: task pull-exclusions REF=<sha>'
     vars:
+      REF: '{{.REF | default "master"}}'
       SRC:
         sh: mktemp -d
     cmds:
       - defer: rm -rf {{.SRC}}
-      - git clone --quiet --depth 1 https://github.com/irbis-sh/zen-https-exclusions {{.SRC}}
+      - git -C {{.SRC}} init --quiet
+      - git -C {{.SRC}} fetch --quiet --depth 1 https://github.com/irbis-sh/zen-https-exclusions {{.REF}}
+      - git -C {{.SRC}} checkout --quiet FETCH_HEAD
       # The files are named one by one so that a list added or removed upstream
       # fails the copy, rather than going unnoticed: each list needs a matching
       # go:embed directive in internal/sysproxy.
