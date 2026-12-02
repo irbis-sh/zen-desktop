@@ -64,9 +64,20 @@ tasks:
       - tasks/vm/vm.sh {{.CLI_ARGS}}
 
   pull-exclusions:
-    desc: Pull the updates from the zen-https-exclusions repository.
+    desc: 'Copy the latest lists from the zen-https-exclusions repository. To copy a specific commit: task pull-exclusions REF=<sha>'
+    vars:
+      REF: '{{.REF | default "master"}}'
+      SRC:
+        sh: mktemp -d
     cmds:
-      - git subtree pull --prefix=internal/sysproxy/exclusions https://github.com/irbis-sh/zen-https-exclusions master --squash
+      - defer: rm -rf {{.SRC}}
+      - git -C {{.SRC}} init --quiet
+      - git -C {{.SRC}} fetch --quiet --depth 1 https://github.com/irbis-sh/zen-https-exclusions {{.REF}}
+      - git -C {{.SRC}} checkout --quiet FETCH_HEAD
+      # The files are named one by one, so a list removed or renamed upstream
+      # fails the copy. A list added upstream is skipped until it is added here
+      # and embedded in internal/sysproxy.
+      - cp {{.SRC}}/common.txt {{.SRC}}/darwin.txt {{.SRC}}/windows.txt {{.SRC}}/LICENSE internal/sysproxy/exclusions/
 
   update-flake:
     desc: Update the nixpkgs input in flake.lock. Runs Nix in Docker when it is not installed.
