@@ -1,18 +1,5 @@
-# zen-https-exclusions
+# HTTPS exclusions
 
-This repository contains hostnames that are excluded from proxying by Zen. Hostnames may be excluded for:
-- __Security__: sensitive personal data, financial infrastructure, government websites, and more
-- __Compatibility__: hostnames that break when accessed through a proxy due to MITM issues or false-positive bot detection
+These lists are copied from [zen-https-exclusions](https://github.com/irbis-sh/zen-https-exclusions). Make changes there, not here, or the next sync will undo them.
 
-The lists are:
-- [`common.txt`](/common.txt) – excluded on all platforms
-- [`windows.txt`](/windows.txt) – excluded on Windows
-- [`darwin.txt`](/darwin.txt) – excluded on macOS
-
-## Contributing
-
-Contributions are welcome! To suggest a hostname for exclusion, please open an issue or submit a pull request with the hostname and a brief explanation of why it should be excluded.
-
-## License
-
-This repository is licensed under the [MIT License](/LICENSE).
+The [sync-exclusions](/.github/workflows/sync-exclusions.yml) workflow checks for changes daily and opens a PR when there are any. To copy the lists by hand, run `task pull-exclusions`.
