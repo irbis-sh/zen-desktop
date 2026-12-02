@@ -74,9 +74,9 @@ tasks:
       - git -C {{.SRC}} init --quiet
       - git -C {{.SRC}} fetch --quiet --depth 1 https://github.com/irbis-sh/zen-https-exclusions {{.REF}}
       - git -C {{.SRC}} checkout --quiet FETCH_HEAD
-      # The files are named one by one so that a list added or removed upstream
-      # fails the copy, rather than going unnoticed: each list needs a matching
-      # go:embed directive in internal/sysproxy.
+      # The files are named one by one, so a list removed or renamed upstream
+      # fails the copy. A list added upstream is skipped until it is added here
+      # and embedded in internal/sysproxy.
       - cp {{.SRC}}/common.txt {{.SRC}}/darwin.txt {{.SRC}}/windows.txt {{.SRC}}/LICENSE internal/sysproxy/exclusions/
 
   update-flake:

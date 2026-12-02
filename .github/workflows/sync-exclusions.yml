@@ -28,6 +28,9 @@ jobs:
       # if upstream changes while the job runs.
       - name: Find the latest upstream commit
         id: upstream
+        # Naming the shell adds pipefail, which the default shell lacks. Without
+        # it, a failed ls-remote would leave sha empty instead of failing the job.
+        shell: bash
         run: |
           sha=$(git ls-remote --exit-code https://github.com/irbis-sh/zen-https-exclusions refs/heads/master | cut -f1)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
