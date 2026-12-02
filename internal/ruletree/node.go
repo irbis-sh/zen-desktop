@@ -62,57 +62,60 @@ func (n *node[T]) getEdge(label token) *node[T] {
 	return nil
 }
 
-// traverser holds the state for a single traverse() call.
+// traverser collects the values found by one walk from a node, including the
+// nested walks into the node's descendants. Nested walks must reuse it rather
+// than call traverse: traverseWildcardTail starts them in a loop, and a
+// traverser created there escapes to the heap, once per nested walk.
 type traverser[T Data] struct {
 	data []T
-	n    *node[T]
 }
 
 func (n *node[T]) traverse(url string) []T {
-	t := traverser[T]{
-		n: n,
-	}
-	t.traversePrefix(n.prefix, url)
+	var t traverser[T]
+	t.traversePrefix(n, n.prefix, url)
 
 	return t.data
 }
 
-func (t *traverser[T]) traversePrefix(prefix string, url string) {
+// traversePrefix matches prefix, the part of n.prefix not yet matched, against
+// url, then walks n's children. It adds the values of the patterns that match
+// to t.data.
+func (t *traverser[T]) traversePrefix(n *node[T], prefix string, url string) {
 	if len(prefix) == 0 {
-		if t.n.isLeaf() {
-			t.data = append(t.data, t.n.leaf...)
+		if n.isLeaf() {
+			t.data = append(t.data, n.leaf...)
 		}
 		if url == "" {
-			if anchor := t.n.getEdge(tokenAnchor); anchor != nil {
-				t.data = append(t.data, anchor.traverse("")...)
+			if anchor := n.getEdge(tokenAnchor); anchor != nil {
+				t.traversePrefix(anchor, anchor.prefix, "")
 			}
-			if wildcard := t.n.getEdge(tokenWildcard); wildcard != nil {
-				t.data = append(t.data, wildcard.traverse("")...)
+			if wildcard := n.getEdge(tokenWildcard); wildcard != nil {
+				t.traversePrefix(wildcard, wildcard.prefix, "")
 			}
-			if separator := t.n.getEdge(tokenSeparator); separator != nil {
-				t.data = append(t.data, separator.traverse("")...)
+			if separator := n.getEdge(tokenSeparator); separator != nil {
+				t.traversePrefix(separator, separator.prefix, "")
 			}
 		} else {
 			firstCh := url[0]
 			if isSeparator(firstCh) {
-				if separator := t.n.getEdge(tokenSeparator); separator != nil {
-					t.data = append(t.data, separator.traverse(url)...)
+				if separator := n.getEdge(tokenSeparator); separator != nil {
+					t.traversePrefix(separator, separator.prefix, url)
 				}
 			}
-			if wildcard := t.n.getEdge(tokenWildcard); wildcard != nil {
-				t.data = append(t.data, wildcard.traverse(url)...)
+			if wildcard := n.getEdge(tokenWildcard); wildcard != nil {
+				t.traversePrefix(wildcard, wildcard.prefix, url)
 			}
 			// firstCh may select a special token's edge; see the tokens'
 			// comment for why that's harmless.
-			if ch := t.n.getEdge(firstCh); ch != nil {
-				t.data = append(t.data, ch.traverse(url)...)
+			if ch := n.getEdge(firstCh); ch != nil {
+				t.traversePrefix(ch, ch.prefix, url)
 			}
 		}
 		return
 	}
 	if len(url) == 0 {
-		if t.n.isLeaf() && len(prefix) == 1 && (prefix[0] == tokenAnchor || prefix[0] == tokenSeparator || prefix[0] == tokenWildcard) {
-			t.data = append(t.data, t.n.leaf...)
+		if n.isLeaf() && len(prefix) == 1 && (prefix[0] == tokenAnchor || prefix[0] == tokenSeparator || prefix[0] == tokenWildcard) {
+			t.data = append(t.data, n.leaf...)
 		}
 		return
 	}
@@ -123,15 +126,15 @@ func (t *traverser[T]) traversePrefix(prefix string, url string) {
 		return
 	case tokenWildcard:
 		if len(prefix) == 1 {
-			t.traverseWildcardTail(url)
+			t.traverseWildcardTail(n, url)
 		} else {
 			switch prefix[1] {
 			case tokenAnchor:
-				t.traversePrefix(prefix[1:], "")
+				t.traversePrefix(n, prefix[1:], "")
 			case tokenSeparator:
 				for i := 0; i < len(url); i++ {
 					if isSeparator(url[i]) {
-						t.traversePrefix(prefix[1:], url[i:])
+						t.traversePrefix(n, prefix[1:], url[i:])
 					}
 				}
 			default:
@@ -142,7 +145,7 @@ func (t *traverser[T]) traversePrefix(prefix string, url string) {
 					if idx < 0 {
 						break
 					}
-					t.traversePrefix(prefix[1:], url[off+idx:])
+					t.traversePrefix(n, prefix[1:], url[off+idx:])
 					off += idx + 1
 				}
 			}
@@ -158,26 +161,24 @@ func (t *traverser[T]) traversePrefix(prefix string, url string) {
 		for i < len(url) && isSeparator(url[i]) {
 			i++
 		}
-		t.traversePrefix(prefix[1:], url[1:])
+		t.traversePrefix(n, prefix[1:], url[1:])
 		if i > 1 {
-			t.traversePrefix(prefix[1:], url[i:])
+			t.traversePrefix(n, prefix[1:], url[i:])
 		}
 	default:
 		if prefix[0] == url[0] {
-			t.traversePrefix(prefix[1:], url[1:])
+			t.traversePrefix(n, prefix[1:], url[1:])
 		}
 	}
 }
 
-// traverseWildcardTail handles a wildcard at the end of a node's prefix.
-// Instead of calling traversePrefix("", url[i:]) for every i, it
+// traverseWildcardTail handles a wildcard at the end of n's prefix.
+// Instead of calling traversePrefix(n, "", url[i:]) for every i, it
 // collects the set of characters that can actually start a child edge
 // and only dispatches on positions where those characters appear.
-func (t *traverser[T]) traverseWildcardTail(url string) {
-	n := t.n
-
+func (t *traverser[T]) traverseWildcardTail(n *node[T], url string) {
 	// Wildcard matches the entire remaining URL.
-	t.traversePrefix("", "")
+	t.traversePrefix(n, "", "")
 
 	separator := n.getEdge(tokenSeparator)
 	wildcard := n.getEdge(tokenWildcard)
@@ -192,16 +193,16 @@ func (t *traverser[T]) traverseWildcardTail(url string) {
 		ch := url[i]
 
 		if separator != nil && isSeparator(ch) {
-			t.data = append(t.data, separator.traverse(url[i:])...)
+			t.traversePrefix(separator, separator.prefix, url[i:])
 		}
 		if wildcard != nil {
-			t.data = append(t.data, wildcard.traverse(url[i:])...)
+			t.traversePrefix(wildcard, wildcard.prefix, url[i:])
 		}
 		// ch may select a special token's edge; see the tokens' comment for
 		// why that's harmless.
 		if edgeChars.Has(ch) {
 			if child := n.getEdge(ch); child != nil {
-				t.data = append(t.data, child.traverse(url[i:])...)
+				t.traversePrefix(child, child.prefix, url[i:])
 			}
 		}
 	}
