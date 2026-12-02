@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.31.2
+
+### What's New
+
+* **Homebrew stops offering the same update**
+  Zen v0.31.1 shipped with the wrong version, 0.30.1, in its bundle metadata. As a result, Homebrew kept offering to upgrade Zen from 0.31.1 to 0.31.1. Run `brew upgrade` once more to get v0.31.2 and stop the loop. Thanks to @xXSalamanderXx for reporting this!
+* **Fixed a memory leak**
+  Each time you turned Zen off and on again, it held on to up to about 10 MB of memory it no longer needed, until you quit the app. This is fixed.
+* Other minor bugfixes and improvements.
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.31.1...v0.31.2
+
 ## v0.31.1
 
 ### What's New
