@@ -173,6 +173,101 @@ func TestTunnelForwardsTraffic(t *testing.T) {
 	}
 }
 
+// TestTunnelPassesUpstreamEOFToClient covers a server that sends a response and closes
+// while the client stays connected and sends nothing more. The client must get all of
+// the response, then EOF, instead of waiting for more.
+func TestTunnelPassesUpstreamEOFToClient(t *testing.T) {
+	t.Parallel()
+
+	want := bytes.Repeat([]byte("x"), 1<<20)
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+			return
+		}
+		conn.Write(want)
+	})
+
+	conn, br, resp := connectThrough(t, startTestProxy(t, nil), upstream)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if _, err := io.WriteString(conn, "request\n"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+
+	got, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("got %d bytes, want %d", len(got), len(want))
+	}
+}
+
+// TestTunnelPassesClientEOFToUpstream covers a client that half-closes after sending its
+// request, and a server that answers only once it reads EOF.
+func TestTunnelPassesClientEOFToUpstream(t *testing.T) {
+	t.Parallel()
+
+	const want = "response"
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		if _, err := io.ReadAll(conn); err != nil {
+			return
+		}
+		io.WriteString(conn, want)
+	})
+
+	conn, br, resp := connectThrough(t, startTestProxy(t, nil), upstream)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if _, err := io.WriteString(conn, "request"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("close write: %v", err)
+	}
+
+	got, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("response = %q, want %q", got, want)
+	}
+}
+
+// TestTunnelClosesBothOnUpstreamReset covers an upstream connection that fails while
+// the client waits for a response and sends nothing. The tunnel must close both sides
+// without waiting for the client, which an EOF passed on with CloseWrite would do.
+func TestTunnelClosesBothOnUpstreamReset(t *testing.T) {
+	t.Parallel()
+
+	client, clientSide := tcpPair(t)
+	upstream, upstreamSide := tcpPair(t)
+
+	done := make(chan struct{})
+	go func() {
+		linkBidirectionalTunnel(clientSide, upstreamSide)
+		close(done)
+	}()
+
+	// With a zero linger, Close sends a reset instead of a FIN.
+	if err := upstream.(*net.TCPConn).SetLinger(0); err != nil {
+		t.Fatalf("set linger: %v", err)
+	}
+	upstream.Close()
+
+	select {
+	case <-done:
+	case <-time.After(backstopTimeout):
+		t.Fatal("tunnel still open after the upstream reset")
+	}
+	if _, err := client.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("client read = %v, want EOF", err)
+	}
+}
+
 // localTestHost stands in for the local endpoint hostname. It sits under the
 // reserved .test TLD, so a regression that sends it down a real tunnel can only
 // fail resolution, never reach an actual host.
@@ -809,4 +904,61 @@ func readHTTP2(client *http.Client, url string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("got %s, want HTTP/2", resp.Proto)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// startTunnelUpstream starts a server that accepts one connection, passes it to serve,
+// and closes it when serve returns. It returns the server's address.
+func startTunnelUpstream(t *testing.T, serve func(net.Conn)) string {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
+			return
+		}
+		serve(conn)
+	}()
+
+	return ln.Addr().String()
+}
+
+// tcpPair returns both ends of a loopback TCP connection. Reads and writes on either end
+// fail after backstopTimeout.
+func tcpPair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	dialed, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { dialed.Close() })
+	accepted, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	t.Cleanup(func() { accepted.Close() })
+
+	deadline := time.Now().Add(backstopTimeout)
+	for _, c := range []net.Conn{dialed, accepted} {
+		if err := c.SetDeadline(deadline); err != nil {
+			t.Fatalf("set deadline: %v", err)
+		}
+	}
+	return dialed, accepted
 }

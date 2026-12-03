@@ -34,24 +34,7 @@ func TestWebsocketForwardsFrameSentWithHandshake(t *testing.T) {
 		t.Fatalf("set deadline: %v", err)
 	}
 
-	req, err := http.NewRequest(http.MethodGet, "http://"+upstream+"/", nil)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	if err := req.WriteProxy(conn); err != nil {
-		t.Fatalf("write request: %v", err)
-	}
-
-	br := bufio.NewReader(conn)
-	resp, err := http.ReadResponse(br, req)
-	if err != nil {
-		t.Fatalf("read handshake response: %v", err)
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
-	}
+	br := websocketUpgrade(t, conn, "http://"+upstream+"/", true)
 
 	got := make([]byte, len(greeting))
 	if _, err := io.ReadFull(br, got); err != nil {
@@ -59,6 +42,32 @@ func TestWebsocketForwardsFrameSentWithHandshake(t *testing.T) {
 	}
 	if string(got) != greeting {
 		t.Fatalf("greeting = %q, want %q", got, greeting)
+	}
+}
+
+// TestWebsocketPassesUpstreamEOFToClient covers a server that closes the connection
+// after the handshake while the client waits for a frame. The client must get EOF.
+func TestWebsocketPassesUpstreamEOFToClient(t *testing.T) {
+	t.Parallel()
+
+	upstream := startCannedUpstream(t, "HTTP/1.1 101 Switching Protocols\r\n"+
+		"Upgrade: websocket\r\n"+
+		"Connection: Upgrade\r\n"+
+		"\r\n")
+
+	conn, err := net.DialTimeout("tcp", startTestProxy(t, nil), backstopTimeout)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+
+	br := websocketUpgrade(t, conn, "http://"+upstream+"/", true)
+
+	if _, err := br.ReadByte(); err != io.EOF {
+		t.Fatalf("read = %v, want EOF", err)
 	}
 }
 
@@ -88,4 +97,35 @@ func startCannedUpstream(t *testing.T, reply string) string {
 	}()
 
 	return ln.Addr().String()
+}
+
+// websocketUpgrade sends a WebSocket upgrade request for target over conn, written in
+// proxy form if viaProxy is set, and fails unless the answer is a 101. It returns the
+// reader to read the frames that follow from.
+func websocketUpgrade(t *testing.T, conn io.ReadWriter, target string, viaProxy bool) *bufio.Reader {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	write := req.Write
+	if viaProxy {
+		write = req.WriteProxy
+	}
+	if err := write(conn); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		t.Fatalf("read handshake response: %v", err)
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
+	}
+	return br
 }
