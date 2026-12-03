@@ -23,7 +23,7 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes text response', (done) => {
-    setupFakeSend(JSON.stringify({ a: 123, b: 123 }), 'text');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b');
 
@@ -44,12 +44,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes arraybuffer response', (done) => {
-    setupFakeSend(new TextEncoder().encode(JSON.stringify({ a: 123, b: 123 })), 'arraybuffer');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'arraybuffer';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -58,6 +59,7 @@ describe('json-prune-xhr-response', () => {
       }
 
       const expectedResponse = JSON.stringify({ a: 123 });
+      expect(Object.prototype.toString.call(xhr.response)).toBe('[object ArrayBuffer]');
       const decodedResponse = new TextDecoder().decode(xhr.response);
       expect(decodedResponse).toBe(expectedResponse);
       done();
@@ -67,12 +69,13 @@ describe('json-prune-xhr-response', () => {
   test('leaves non-JSON arraybuffer response intact', (done) => {
     const expectedResponse = 'hey there';
 
-    setupFakeSend(new TextEncoder().encode(expectedResponse), 'arraybuffer');
+    setupFakeServer(expectedResponse);
 
     jsonPruneXHRResponse('hey');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'arraybuffer';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -87,12 +90,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes blob response', (done) => {
-    setupFakeSend(new Blob([JSON.stringify({ a: 123, b: 123 })]), 'blob');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'blob';
     xhr.send();
 
     xhr.addEventListener('readystatechange', async () => {
@@ -102,6 +106,7 @@ describe('json-prune-xhr-response', () => {
 
       const decoded = await xhr.response.text();
       expect(decoded).toBe(JSON.stringify({ a: 123 }));
+      expect(xhr.response.type).toBe('application/json');
       done();
     });
   });
@@ -109,12 +114,13 @@ describe('json-prune-xhr-response', () => {
   test('leaves non-JSON blob response intact', (done) => {
     const expectedResponse = 'hey there';
 
-    setupFakeSend(new Blob([expectedResponse]), 'blob');
+    setupFakeServer(expectedResponse);
 
     jsonPruneXHRResponse('hey');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'blob';
     xhr.send();
 
     xhr.addEventListener('readystatechange', async () => {
@@ -129,12 +135,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes json response', (done) => {
-    setupFakeSend({ a: 123, b: 123 }, 'json');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'json';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -147,13 +154,29 @@ describe('json-prune-xhr-response', () => {
     });
   });
 
+  test('prunes a synchronous request', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'test', false);
+    expect(() => xhr.send()).not.toThrow();
+
+    xhr.addEventListener('readystatechange', () => {
+      expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
+      done();
+    });
+  });
+
   test("doesn't prune response on a non-matching domain name", (done) => {
-    setupFakeSend({ a: 123, b: 123 }, 'json');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b', '', 'example.org');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'https://example.net');
+    xhr.responseType = 'json';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -167,12 +190,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes response on a matching domain name', (done) => {
-    setupFakeSend({ a: 123, b: 123 }, 'json');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b', '', 'example.org');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'https://example.org');
+    xhr.responseType = 'json';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -186,7 +210,7 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes deeply nested property', (done) => {
-    setupFakeSend(
+    setupFakeServer(
       JSON.stringify({
         a: {
           b: {
@@ -196,7 +220,6 @@ describe('json-prune-xhr-response', () => {
           },
         },
       }),
-      'text',
     );
 
     jsonPruneXHRResponse('a.*.remove');
@@ -226,12 +249,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test("doesn't prune on a missing required property", (done) => {
-    setupFakeSend({ a: 123, b: 123 }, 'json');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b', 'c');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'json';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -245,12 +269,13 @@ describe('json-prune-xhr-response', () => {
   });
 
   test('prunes multiple properties', (done) => {
-    setupFakeSend({ a: 123, b: 123, c: 123 }, 'json');
+    setupFakeServer(JSON.stringify({ a: 123, b: 123, c: 123 }));
 
     jsonPruneXHRResponse('a b');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test');
+    xhr.responseType = 'json';
     xhr.send();
 
     xhr.addEventListener('readystatechange', () => {
@@ -262,23 +287,82 @@ describe('json-prune-xhr-response', () => {
       done();
     });
   });
+
+  test("sends the substitute request with the page's credentials setting", (done) => {
+    setupFakeServer('{}');
+    let sentWithCredentials = false;
+    const send = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function (this: XMLHttpRequest) {
+      sentWithCredentials = this.withCredentials;
+      send.call(this);
+    };
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'test');
+    xhr.withCredentials = true;
+    xhr.send();
+
+    xhr.addEventListener('readystatechange', () => {
+      expect(sentWithCredentials).toBe(true);
+      done();
+    });
+  });
+
+  test('returns response headers of the substitute request', (done) => {
+    setupFakeServer('{}', { 'content-type': 'application/json' });
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'test');
+    xhr.send();
+
+    xhr.addEventListener('readystatechange', () => {
+      expect(xhr.getResponseHeader('Content-Type')).toBe('application/json');
+      expect(xhr.getAllResponseHeaders()).toBe('content-type: application/json\r\n');
+      done();
+    });
+  });
 });
 
-function setupFakeSend(response: any, responseType: XMLHttpRequestResponseType): void {
-  XMLHttpRequest.prototype.send = new Proxy(XMLHttpRequest.prototype.send, {
-    apply: (target, thisArg) => {
-      Object.defineProperties(thisArg, {
-        readyState: { value: XMLHttpRequest.DONE, writable: false },
-        response: { value: response, writable: false },
-        responseText: { value: response, writable: false },
-        responseType: { value: responseType, writable: false },
-      });
+// setupFakeServer answers each request in the responseType it was sent with. Like Chromium, it decodes the body
+// again on every read of response. Headers are served only for requests that were sent, so header tests fail
+// unless lookups on the page's request reach the substitute request.
+function setupFakeServer(body: string, headers: Record<string, string> = {}): void {
+  const sent = new WeakSet<XMLHttpRequest>();
+  XMLHttpRequest.prototype.send = function (this: XMLHttpRequest) {
+    sent.add(this);
+    Object.defineProperties(this, {
+      readyState: { value: XMLHttpRequest.DONE },
+      response: { get: () => encode(body, this.responseType) },
+      responseText: { value: body },
+    });
+    setTimeout(() => this.dispatchEvent(new Event('readystatechange')), 1);
+  };
+  XMLHttpRequest.prototype.getResponseHeader = function (this: XMLHttpRequest, name: string) {
+    return sent.has(this) ? (headers[name.toLowerCase()] ?? null) : null;
+  };
+  XMLHttpRequest.prototype.getAllResponseHeaders = function (this: XMLHttpRequest) {
+    if (!sent.has(this)) {
+      return '';
+    }
+    return Object.entries(headers)
+      .map(([name, value]) => `${name}: ${value}\r\n`)
+      .join('');
+  };
+}
 
-      setTimeout(() => {
-        thisArg.dispatchEvent(new Event('readystatechange'));
-        thisArg.dispatchEvent(new Event('load'));
-        thisArg.dispatchEvent(new Event('loadend'));
-      }, 1);
-    },
-  });
+function encode(body: string, responseType: XMLHttpRequestResponseType): any {
+  switch (responseType) {
+    case 'arraybuffer':
+      return new TextEncoder().encode(body).buffer;
+    case 'blob':
+      return new Blob([body], { type: 'application/json' });
+    case 'json':
+      return JSON.parse(body);
+    default:
+      return body;
+  }
 }

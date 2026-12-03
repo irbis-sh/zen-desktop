@@ -8,7 +8,7 @@ const logger = createLogger('json-prune-xhr-response');
 const requestHeaders = Symbol('requestHeaders');
 const shouldPrune = Symbol('shouldPrune');
 const openArgs = Symbol('openArgs');
-const responseHeaders = Symbol('responseHeaders');
+const substitute = Symbol('substitute');
 
 interface Uninitialized extends XMLHttpRequest {
   [shouldPrune]?: boolean;
@@ -18,9 +18,7 @@ interface ToPrune extends XMLHttpRequest {
   [shouldPrune]: true;
   [requestHeaders]: [string, string][];
   [openArgs]: Parameters<typeof XMLHttpRequest.prototype.open>;
-  // The reason for using an array instead of a map here is that response headers get rarely accessed,
-  // so it's better to prioritize lower memory footprint and initialization cost over access speed.
-  [responseHeaders]: [string, string][];
+  [substitute]?: XMLHttpRequest;
 }
 
 type ExtendedXHR = Uninitialized & ToPrune;
@@ -36,11 +34,11 @@ export function jsonPruneXHRResponse(
     return;
   }
   if (typeof propsToRemove !== 'string' || propsToRemove.length === 0) {
-    logger.warn('propsToMatch cannot be empty');
+    logger.warn('propsToRemove cannot be empty');
     return;
   }
 
-  let parsedProps: ParsedPropsToMatch;
+  let parsedProps: ParsedPropsToMatch = {};
   if (typeof propsToMatch === 'string') {
     try {
       parsedProps = parsePropsToMatch(propsToMatch);
@@ -56,14 +54,13 @@ export function jsonPruneXHRResponse(
 
   XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, {
     apply: (target, thisArg: ExtendedXHR, args: Parameters<typeof XMLHttpRequest.prototype.open>) => {
-      if (parsedProps !== undefined && !matchXhrArgs(parsedProps, ...args)) {
+      if (!matchXhrArgs(parsedProps, ...args)) {
         return Reflect.apply(target, thisArg, args);
       }
 
       thisArg[shouldPrune] = true;
       thisArg[requestHeaders] = [];
       thisArg[openArgs] = args;
-      thisArg[responseHeaders] = [];
 
       return Reflect.apply(target, thisArg, args);
     },
@@ -128,7 +125,7 @@ export function jsonPruneXHRResponse(
             const decoded = new TextDecoder().decode(subsReq.response);
             const obj = JSON.parse(decoded);
             prune(obj);
-            const reencoded = new TextEncoder().encode(JSON.stringify(obj));
+            const reencoded = new TextEncoder().encode(JSON.stringify(obj)).buffer;
 
             newProps.response = { value: reencoded, writable: false };
           } else if (subsReq.responseType === 'blob') {
@@ -136,12 +133,14 @@ export function jsonPruneXHRResponse(
             const decoded = await subsReq.response.text();
             const obj = JSON.parse(decoded);
             prune(obj);
-            const reencoded = new Blob([JSON.stringify(obj)]);
+            const reencoded = new Blob([JSON.stringify(obj)], { type: subsReq.response.type });
 
             newProps.response = { value: reencoded, writable: false };
           } else if (subsReq.responseType === 'json') {
-            prune(subsReq.response);
-            newProps.response = { value: subsReq.response, writable: false };
+            // Read once: Chromium parses the body again on every read, so a second read would return an unpruned copy.
+            const obj = subsReq.response;
+            prune(obj);
+            newProps.response = { value: obj, writable: false };
           } else {
             throw new Error(`Unsupported type: ${subsReq.responseType}`);
           }
@@ -150,12 +149,6 @@ export function jsonPruneXHRResponse(
         }
 
         Object.defineProperties(thisArg, newProps);
-
-        const headers = subsReq.getAllResponseHeaders();
-        for (const header of headers.trim().split(/[\r\n]+/)) {
-          const [name, value] = header.split(': ');
-          thisArg[responseHeaders].push([name, value]);
-        }
 
         setTimeout(() => {
           // Executing this from within setTimeout to accommodate clients that set event handlers after calling send.
@@ -170,6 +163,13 @@ export function jsonPruneXHRResponse(
       for (const [name, value] of thisArg[requestHeaders]) {
         subsReq.setRequestHeader(name, value);
       }
+      // Setting responseType on a synchronous request throws, even to its default, so only copy a changed value.
+      // timeout is deliberately not copied: the page sees any failure of the substitute request as a load,
+      // so a timeout would turn a slow response into an empty one.
+      if (thisArg.responseType !== '') {
+        subsReq.responseType = thisArg.responseType;
+      }
+      subsReq.withCredentials = thisArg.withCredentials;
 
       try {
         nativeSend.apply(subsReq, args);
@@ -177,33 +177,20 @@ export function jsonPruneXHRResponse(
         logger.error('Error sending substitute request', ex);
         return Reflect.apply(target, thisArg, args);
       }
+      thisArg[substitute] = subsReq;
     },
   });
 
+  // Header lookups go to the substitute request, which received the actual response.
   XMLHttpRequest.prototype.getResponseHeader = new Proxy(XMLHttpRequest.prototype.getResponseHeader, {
     apply: (target, thisArg: ExtendedXHR, args: Parameters<typeof XMLHttpRequest.prototype.getResponseHeader>) => {
-      if (!thisArg[shouldPrune]) {
-        return Reflect.apply(target, thisArg, args);
-      }
-
-      let res = null;
-      for (const [name, value] of thisArg[responseHeaders]) {
-        if (name === args[0]) {
-          res = value;
-          break;
-        }
-      }
-      return res;
+      return Reflect.apply(target, thisArg[substitute] ?? thisArg, args);
     },
   });
 
   XMLHttpRequest.prototype.getAllResponseHeaders = new Proxy(XMLHttpRequest.prototype.getAllResponseHeaders, {
     apply: (target, thisArg: ExtendedXHR, args: Parameters<typeof XMLHttpRequest.prototype.getAllResponseHeaders>) => {
-      if (!thisArg[shouldPrune]) {
-        return Reflect.apply(target, thisArg, args);
-      }
-
-      return thisArg[responseHeaders].map(([name, value]) => `${name}: ${value}`).join('\r\n');
+      return Reflect.apply(target, thisArg[substitute] ?? thisArg, args);
     },
   });
 }
