@@ -2,6 +2,6 @@
 
 package process
 
-func appExecutablePath(_ PID, executablePath string) string {
-	return executablePath
+func appOf(info Info) Info {
+	return info
 }

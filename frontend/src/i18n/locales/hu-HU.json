@@ -166,7 +166,8 @@
     "request": "Kérés",
     "rule": "Szabály",
     "rules": "Szabályok",
-    "url": "URL"
+    "url": "URL",
+    "via": "Közvetítő"
   },
   "rules": {
     "help": "Súgó",

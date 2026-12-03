@@ -22,9 +22,10 @@ type rulePayload struct {
 }
 
 type processPayload struct {
-	ID       int    `json:"id"`
-	Name     string `json:"name"`
-	DiskPath string `json:"diskPath"`
+	ID       int             `json:"id"`
+	Name     string          `json:"name"`
+	DiskPath string          `json:"diskPath"`
+	Via      *processPayload `json:"via,omitempty"`
 }
 
 type filterEvent struct {
@@ -52,13 +53,6 @@ func newFilterEvent(kind filterEventKind, method, url, to, referer string, rules
 		}
 	}
 
-	processPayload := processPayload{ID: int(processInfo.PID), DiskPath: processInfo.ExecutablePath}
-	if name, err := processInfo.Name(); err == nil {
-		processPayload.Name = name
-	} else {
-		log.Printf("failed to resolve process name for pid %d: %v", processInfo.PID, err)
-	}
-
 	return filterEvent{
 		Kind:    kind,
 		Method:  method,
@@ -66,8 +60,22 @@ func newFilterEvent(kind filterEventKind, method, url, to, referer string, rules
 		To:      to,
 		Referer: referer,
 		Rules:   payloadRules,
-		Process: processPayload,
+		Process: newProcessPayload(processInfo),
 	}
+}
+
+func newProcessPayload(info process.Info) processPayload {
+	payload := processPayload{ID: int(info.PID), DiskPath: info.ExecutablePath}
+	if name, err := info.Name(); err == nil {
+		payload.Name = name
+	} else {
+		log.Printf("failed to resolve process name for pid %d: %v", info.PID, err)
+	}
+	if info.Via != nil {
+		via := newProcessPayload(*info.Via)
+		payload.Via = &via
+	}
+	return payload
 }
 
 func (e *frontendEvents) OnFilterBlock(method, url, referer string, rules []nrule.Rule, processInfo process.Info) {

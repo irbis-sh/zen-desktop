@@ -6,15 +6,17 @@ import "errors"
 // PID identifies an operating system process.
 type PID int
 
-// Info describes the process that owns a local request connection.
+// Info describes the process behind a local request connection. PID and
+// ExecutablePath identify the process the request is made for, usually the
+// connection's owner.
 type Info struct {
 	PID            PID
 	ExecutablePath string
-	// AppExecutablePath is the executable of the app the process works for. It
-	// is the same as ExecutablePath, except on macOS for system services that
-	// run on an app's behalf, such as WebKit's networking process: there it is
-	// the executable of that app.
-	AppExecutablePath string
+	// Via is the connection's owner when it makes the request for another
+	// process, and nil otherwise. On macOS this is a system service such as
+	// WebKit's networking process, which makes the requests of Safari, Mail and
+	// every app with a web view.
+	Via *Info
 }
 
 var (

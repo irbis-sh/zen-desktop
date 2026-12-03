@@ -21,8 +21,8 @@ var (
 	logResponsiblePIDUnavailableOnce sync.Once
 )
 
-// appExecutablePath returns the executable of the app that the process works
-// for.
+// appOf returns the app that a process works for, with Via set to the process,
+// or the process itself if it works for no other app.
 //
 // Processes inside an app bundle, such as Chrome's helpers and the app's own
 // XPC services, need no lookup: their path already names the app. System
@@ -40,40 +40,41 @@ var (
 // service inherits its client's responsible process, so a web view in an app
 // run from Ghostty, as `wails dev` does, resolves to Ghostty. Apps opened from
 // Finder, the Dock or `open` resolve to themselves.
-func appExecutablePath(pid PID, executablePath string) string {
-	return resolveAppExecutablePath(pid, executablePath, responsiblePID, pidExecutablePath)
+func appOf(info Info) Info {
+	return resolveApp(info, responsiblePID, pidExecutablePath)
 }
 
-func resolveAppExecutablePath(pid PID, executablePath string, responsibleOf func(PID) (PID, error), pathOf func(PID) (string, error)) string {
-	if strings.Contains(executablePath, ".app/") {
-		return executablePath
+func resolveApp(info Info, responsibleOf func(PID) (PID, error), pathOf func(PID) (string, error)) Info {
+	if strings.Contains(info.ExecutablePath, ".app/") {
+		return info
 	}
-	if !strings.Contains(executablePath, ".xpc/Contents/MacOS/") {
-		return executablePath
+	if !strings.Contains(info.ExecutablePath, ".xpc/Contents/MacOS/") {
+		return info
 	}
 
-	responsible, err := responsibleOf(pid)
+	responsible, err := responsibleOf(info.PID)
 	if err != nil {
-		return executablePath
+		return info
 	}
-	// The lookup returns -1 for processes without a responsible one, such as
-	// those run by root, and the process itself for services that launchd
-	// starts on its own.
-	if responsible <= 0 || responsible == pid {
-		return executablePath
+	// The lookup returns -1 when it fails, for example for a process of another
+	// user, such as root, or one that has exited. It returns the process itself
+	// for services that launchd starts on its own.
+	if responsible <= 0 || responsible == info.PID {
+		return info
 	}
 
 	path, err := pathOf(responsible)
-	// Shared services, such as nsurlsessiond, can name a daemon rather than an
-	// app. Their requests stay with the service.
+	// A service can work for a daemon rather than an app, such as Spotlight's
+	// SetStoreUpdateService for spotlightknowledged. Its requests stay with the
+	// service.
 	if err != nil || !strings.Contains(path, ".app/") {
-		return executablePath
+		return info
 	}
-	return path
+	return Info{PID: responsible, ExecutablePath: path, Via: &info}
 }
 
 // responsiblePID returns the PID that macOS holds responsible for pid, or -1 if
-// there is none.
+// the lookup fails.
 //
 // It uses responsibility_get_pid_responsible_for_pid, a private function, so it
 // returns errResponsiblePIDUnavailable if a macOS release removes it.

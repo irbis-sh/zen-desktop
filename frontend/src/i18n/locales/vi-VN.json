@@ -166,7 +166,8 @@
     "request": "Yêu cầu",
     "rule": "Quy tắc",
     "rules": "Quy tắc",
-    "url": "URL"
+    "url": "URL",
+    "via": "Thông qua"
   },
   "rules": {
     "help": "Trợ giúp",

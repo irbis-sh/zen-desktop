@@ -166,7 +166,8 @@
     "request": "İstek",
     "rule": "Kural",
     "rules": "Kurallar",
-    "url": "URL"
+    "url": "URL",
+    "via": "Aracı"
   },
   "rules": {
     "help": "Yardım",

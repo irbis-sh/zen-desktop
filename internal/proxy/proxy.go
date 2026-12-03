@@ -212,7 +212,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("error finding request process: %v", err)
 	}
 
-	shouldFilter := p.route == nil || p.route(processInfo.AppExecutablePath) == routing.Filter
+	shouldFilter := p.route == nil || p.route(processInfo.ExecutablePath) == routing.Filter
 
 	if r.Method == http.MethodConnect {
 		p.proxyConnect(w, r, processInfo, shouldFilter)

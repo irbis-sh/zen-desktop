@@ -166,7 +166,8 @@
     "request": "Anfrage",
     "rule": "Regel",
     "rules": "Regeln",
-    "url": "URL"
+    "url": "URL",
+    "via": "Via"
   },
   "rules": {
     "help": "Hilfe",
