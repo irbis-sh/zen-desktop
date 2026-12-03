@@ -44,7 +44,7 @@ export function preventXHR(propsToMatch: string, randomizeResponseTextPattern?: 
 
     logger.debug('Preventing XHR request', args);
     thisArg[prevent] = true;
-    thisArg[url] = args[1].toString();
+    thisArg[url] = String(args[1]);
     return Reflect.apply(target, thisArg, args);
   };
 

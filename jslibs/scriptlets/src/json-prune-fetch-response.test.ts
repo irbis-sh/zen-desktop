@@ -85,6 +85,16 @@ describe('json-prune-fetch-response', () => {
     expect(json).toEqual({ a: 123 });
   });
 
+  test('passes a request with an undefined URL through', async () => {
+    window.fetch = async () => new Response(JSON.stringify({ a: 123 }));
+
+    jsonPruneFetchResponse('a', '', 'example.org');
+
+    // @ts-ignore
+    const json = await (await fetch(undefined)).json();
+    expect(json).toEqual({ a: 123 });
+  });
+
   test("leaves body intact if it's not json", async () => {
     window.fetch = async () => new Response('hello');
 

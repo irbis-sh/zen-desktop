@@ -68,6 +68,20 @@ describe('prevent-fetch', () => {
     expect(fetchRepl).toHaveBeenCalled();
   });
 
+  test("doesn't prevent a request if propsToMatch uses an unsupported key", async () => {
+    preventFetch('body:/adData/ url:/api/');
+
+    await fetch('https://example.org/api/');
+    expect(fetchRepl).toHaveBeenCalled();
+  });
+
+  test('prevents a request on a matching URL with a scheme', async () => {
+    preventFetch('https://pagead2.googlesyndication.com');
+
+    await fetch('https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js');
+    expect(fetchRepl).not.toHaveBeenCalled();
+  });
+
   test('prevents a request if responseType is empty', async () => {
     preventFetch('*', 'emptyObj', '');
 
