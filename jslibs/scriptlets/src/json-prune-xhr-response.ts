@@ -6,27 +6,8 @@ import { matchXhrArgs, ParsedPropsToMatch, parsePropsToMatch } from './helpers/r
 
 const logger = createLogger('json-prune-xhr-response');
 
-// Use Symbols to avoid interference with any other scriptlets or libraries.
-const requestHeaders = Symbol('requestHeaders');
-const shouldPrune = Symbol('shouldPrune');
-const openArgs = Symbol('openArgs');
-const substitute = Symbol('substitute');
-
 // Response properties that send() defines on the page's request object.
 const RESPONSE_PROPS = ['readyState', 'responseURL', 'status', 'statusText', 'response', 'responseXML', 'responseText'];
-
-interface Uninitialized extends XMLHttpRequest {
-  [shouldPrune]?: boolean;
-}
-
-interface ToPrune extends XMLHttpRequest {
-  [shouldPrune]: boolean;
-  [requestHeaders]: [string, string][];
-  [openArgs]: Parameters<typeof XMLHttpRequest.prototype.open>;
-  [substitute]?: XMLHttpRequest;
-}
-
-type ExtendedXHR = Uninitialized & ToPrune;
 
 export function jsonPruneXHRResponse(
   propsToRemove: string,
@@ -34,6 +15,21 @@ export function jsonPruneXHRResponse(
   propsToMatch?: string,
   stack?: string,
 ): void {
+  // Use Symbols to avoid interference with any other scriptlets or libraries.
+  // They are created per call, as each filter rule calls this function and wraps the prototype methods again.
+  // With shared state, one rule's open() would reset a request that another rule had matched.
+  const requestHeaders = Symbol('requestHeaders');
+  const shouldPrune = Symbol('shouldPrune');
+  const openArgs = Symbol('openArgs');
+  const substitute = Symbol('substitute');
+
+  interface ExtendedXHR extends XMLHttpRequest {
+    [shouldPrune]?: boolean;
+    [requestHeaders]: [string, string][];
+    [openArgs]: Parameters<typeof XMLHttpRequest.prototype.open>;
+    [substitute]?: XMLHttpRequest;
+  }
+
   if (typeof Proxy === 'undefined') {
     logger.warn('Proxy is not supported in this environment');
     return;

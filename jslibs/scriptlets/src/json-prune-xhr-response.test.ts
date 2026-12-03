@@ -1,4 +1,4 @@
-import { expect, test, beforeAll, afterEach } from '@jest/globals';
+import { expect, jest, test, beforeAll, afterEach } from '@jest/globals';
 
 import { jsonPruneXHRResponse } from './json-prune-xhr-response';
 
@@ -351,6 +351,7 @@ describe('json-prune-xhr-response', () => {
 
   test('drops the response of a request the page opened again while in flight', (done) => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+    const abort = jest.spyOn(XMLHttpRequest.prototype, 'abort');
 
     jsonPruneXHRResponse('b');
 
@@ -362,12 +363,30 @@ describe('json-prune-xhr-response', () => {
     xhr.open('GET', 'test');
     xhr.send();
     xhr.open('GET', 'test');
+    // The fake server completes requests in send(), so this checks the call rather than a cancelled request.
+    expect(abort).toHaveBeenCalledTimes(1);
+    abort.mockRestore();
     xhr.send();
 
     setTimeout(() => {
       expect(loads).toBe(1);
       done();
     }, 50);
+  });
+
+  test('prunes a request matched by one of several rules', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('a', '', 'url:/a');
+    jsonPruneXHRResponse('b', '', 'url:/b');
+
+    const xhr = new XMLHttpRequest();
+    xhr.addEventListener('load', () => {
+      expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
+      done();
+    });
+    xhr.open('GET', '/b');
+    xhr.send();
   });
 
   test('leaves a reused request object alone if the next request does not match', (done) => {
