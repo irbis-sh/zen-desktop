@@ -645,20 +645,40 @@ func writeResp(w http.ResponseWriter, resp *http.Response) {
 	}
 }
 
-func linkBidirectionalTunnel(src, dst io.ReadWriter) {
-	doneC := make(chan struct{}, 2)
-	go tunnelConn(src, dst, doneC)
-	go tunnelConn(dst, src, doneC)
-	<-doneC
-	<-doneC
+// linkBidirectionalTunnel copies between a and b in both directions until both end.
+// When one direction ends cleanly, it passes the EOF on with CloseWrite and keeps
+// copying the other, so each side can still read everything the other sent. When either
+// fails, it closes both: a browser waiting on a dead upstream sends nothing, so the copy
+// from it would otherwise block until the browser gives up.
+//
+// A dead upstream never acknowledges an EOF passed on to it, so a tunnel whose client has
+// left lasts until the kernel stops retransmitting the FIN. Keep-alive doesn't run while
+// the FIN is unacknowledged.
+//
+// The caller closes a and b afterwards.
+func linkBidirectionalTunnel(a, b net.Conn) {
+	halfClosed := make(chan bool, 2)
+	go tunnelConn(a, b, halfClosed)
+	go tunnelConn(b, a, halfClosed)
+	if !<-halfClosed {
+		a.Close()
+		b.Close()
+	}
+	<-halfClosed
 }
 
-// tunnelConn tunnels the data between src and dst.
-func tunnelConn(dst io.Writer, src io.Reader, done chan<- struct{}) {
-	if _, err := io.Copy(dst, src); err != nil && !isCloseable(err) {
-		log.Printf("copying: %v", err)
+// tunnelConn copies from src to dst, then reports whether it passed src's EOF on to dst.
+func tunnelConn(dst, src net.Conn, halfClosed chan<- bool) {
+	_, err := io.Copy(dst, src)
+	if err != nil {
+		if !isCloseable(err) {
+			log.Printf("copying: %v", err)
+		}
+		halfClosed <- false
+		return
 	}
-	done <- struct{}{}
+	cw, ok := dst.(interface{ CloseWrite() error })
+	halfClosed <- (ok && cw.CloseWrite() == nil)
 }
 
 // headerContains returns true if the named header contains the given value
@@ -684,6 +704,9 @@ func isTLSError(err error) bool {
 // can be closed.
 func isCloseable(err error) (ok bool) {
 	if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
 		return true
 	}
 

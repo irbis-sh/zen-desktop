@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"bufio"
 	"context"
 	"crypto/tls"
 	"encoding/binary"
@@ -272,28 +271,7 @@ func TestUpstreamPathsUseResolver(t *testing.T) {
 func websocketEcho(t *testing.T, conn io.ReadWriter, target string, viaProxy bool) {
 	t.Helper()
 
-	req, err := http.NewRequest(http.MethodGet, target, nil)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	write := req.Write
-	if viaProxy {
-		write = req.WriteProxy
-	}
-	if err := write(conn); err != nil {
-		t.Fatalf("write request: %v", err)
-	}
-
-	br := bufio.NewReader(conn)
-	resp, err := http.ReadResponse(br, req)
-	if err != nil {
-		t.Fatalf("read handshake response: %v", err)
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
-	}
+	br := websocketUpgrade(t, conn, target, viaProxy)
 
 	const msg = "ping"
 	if _, err := io.WriteString(conn, msg); err != nil {
