@@ -53,6 +53,29 @@ describe('prevent-fetch', () => {
     expect(fetchRepl).not.toHaveBeenCalled();
   });
 
+  test("doesn't prevent a request if called without propsToMatch", async () => {
+    // @ts-ignore
+    preventFetch();
+
+    await fetch('example.org');
+    expect(fetchRepl).toHaveBeenCalled();
+  });
+
+  test("doesn't prevent a request if propsToMatch is invalid", async () => {
+    preventFetch('method:');
+
+    await fetch('example.org');
+    expect(fetchRepl).toHaveBeenCalled();
+  });
+
+  test('prevents a request if responseType is empty', async () => {
+    preventFetch('*', 'emptyObj', '');
+
+    const response = await fetch('example.org');
+    expect(fetchRepl).not.toHaveBeenCalled();
+    expect(response.type).toBe('basic');
+  });
+
   test('generates a response body according to the passed responseBodyType', async () => {
     preventFetch('*', 'emptyObj');
 

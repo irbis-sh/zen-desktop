@@ -2,7 +2,7 @@ import { createLogger } from './helpers/logger';
 import { matchFetchArgs, ParsedPropsToMatch, parsePropsToMatch } from './helpers/request';
 
 type ResponseBodyType = 'emptyObj' | 'emptyArr' | 'emptyStr' | '';
-type ResponseType = 'basic' | 'cors' | 'opaque';
+type ResponseType = 'basic' | 'cors' | 'opaque' | '';
 
 const logger = createLogger('prevent-fetch');
 
@@ -33,18 +33,22 @@ export function preventFetch(
       return;
   }
 
-  if (typeof responseType === 'string') {
-    if (responseType !== 'basic' && responseType !== 'cors' && responseType !== 'opaque') {
-      logger.warn(`Invalid responseType: ${responseType}`);
-      return;
-    }
+  const type = responseType || 'basic';
+  if (type !== 'basic' && type !== 'cors' && type !== 'opaque') {
+    logger.warn(`Invalid responseType: ${responseType}`);
+    return;
   }
 
+  if (typeof propsToMatch !== 'string') {
+    logger.warn('propsToMatch is required');
+    return;
+  }
   let parsedProps: ParsedPropsToMatch;
   try {
     parsedProps = parsePropsToMatch(propsToMatch);
   } catch (ex) {
     logger.warn('Error parsing props', ex);
+    return;
   }
 
   // @ts-ignore
@@ -64,7 +68,7 @@ export function preventFetch(
         }),
       });
 
-      if (responseType === 'opaque') {
+      if (type === 'opaque') {
         // https://fetch.spec.whatwg.org/#concept-filtered-response-opaque
         Object.defineProperties(response, {
           url: { value: '' },
@@ -86,7 +90,7 @@ export function preventFetch(
 
         Object.defineProperties(response, {
           url: { value: url },
-          type: { value: responseType || 'basic' },
+          type: { value: type },
         });
       }
 
