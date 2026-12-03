@@ -85,7 +85,7 @@ export function preventFetch(
         } else if (args[0] instanceof Request) {
           url = args[0].url;
         } else {
-          url = args[0];
+          url = String(args[0]);
         }
 
         Object.defineProperties(response, {

@@ -90,6 +90,15 @@ describe('prevent-fetch', () => {
     expect(response.type).toBe('basic');
   });
 
+  test('gives the response a string URL for an undefined request URL', async () => {
+    preventFetch('*');
+
+    // @ts-ignore
+    const response = await fetch(undefined);
+    expect(fetchRepl).not.toHaveBeenCalled();
+    expect(response.url).toBe('undefined');
+  });
+
   test('generates a response body according to the passed responseBodyType', async () => {
     preventFetch('*', 'emptyObj');
 
