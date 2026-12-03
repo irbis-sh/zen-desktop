@@ -85,6 +85,27 @@ describe('json-prune-fetch-response', () => {
     expect(json).toEqual({ a: 123 });
   });
 
+  test('prunes response if the stack matches the caller', async () => {
+    window.fetch = async () => new Response(JSON.stringify({ a: 123 }));
+
+    jsonPruneFetchResponse('a', '', '', 'loadAds');
+
+    function loadAds() {
+      return fetch('https://test.com');
+    }
+    const json = await (await loadAds()).json();
+    expect(json).toEqual({});
+  });
+
+  test("leaves body intact if the stack doesn't match", async () => {
+    window.fetch = async () => new Response(JSON.stringify({ a: 123 }));
+
+    jsonPruneFetchResponse('a', '', '', 'loadAds');
+
+    const json = await (await fetch('https://test.com')).json();
+    expect(json).toEqual({ a: 123 });
+  });
+
   test('passes a request with an undefined URL through', async () => {
     window.fetch = async () => new Response(JSON.stringify({ a: 123 }));
 

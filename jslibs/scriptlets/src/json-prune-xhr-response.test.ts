@@ -325,6 +325,39 @@ describe('json-prune-xhr-response', () => {
       done();
     });
   });
+
+  test('prunes response if the stack matches the caller', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b', '', '', 'loadAds');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'test');
+    function loadAds() {
+      xhr.send();
+    }
+    loadAds();
+
+    xhr.addEventListener('readystatechange', () => {
+      expect(xhr.response).toBe(JSON.stringify({ a: 123 }));
+      done();
+    });
+  });
+
+  test("doesn't prune response if the stack doesn't match", (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b', '', '', 'loadAds');
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'test');
+    xhr.send();
+
+    xhr.addEventListener('readystatechange', () => {
+      expect(xhr.response).toBe(JSON.stringify({ a: 123, b: 123 }));
+      done();
+    });
+  });
 });
 
 // setupFakeServer answers each request in the responseType it was sent with. Like Chromium, it decodes the body

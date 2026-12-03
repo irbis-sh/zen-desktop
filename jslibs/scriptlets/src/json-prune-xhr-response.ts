@@ -1,5 +1,7 @@
 import { createPrune } from './helpers/jsonPrune';
 import { createLogger } from './helpers/logger';
+import { matchStack } from './helpers/matchStack';
+import { parseRegexpFromString, parseRegexpLiteral } from './helpers/parseRegexp';
 import { matchXhrArgs, ParsedPropsToMatch, parsePropsToMatch } from './helpers/request';
 
 const logger = createLogger('json-prune-xhr-response');
@@ -48,7 +50,9 @@ export function jsonPruneXHRResponse(
     }
   }
 
-  const prune = createPrune(propsToRemove, requiredProps, stack);
+  const prune = createPrune(propsToRemove, requiredProps);
+  // The stack is checked when the page calls send(). By the time the response arrives, the page's frames are gone.
+  const stackRe = typeof stack === 'string' ? parseRegexpLiteral(stack) || parseRegexpFromString(stack) : null;
 
   const { open: nativeOpen, send: nativeSend } = window.XMLHttpRequest.prototype;
 
@@ -79,7 +83,7 @@ export function jsonPruneXHRResponse(
 
   XMLHttpRequest.prototype.send = new Proxy(XMLHttpRequest.prototype.send, {
     apply: (target, thisArg: ExtendedXHR, args: Parameters<typeof XMLHttpRequest.prototype.send>) => {
-      if (!thisArg[shouldPrune]) {
+      if (!thisArg[shouldPrune] || (stackRe !== null && !matchStack(stackRe))) {
         return Reflect.apply(target, thisArg, args);
       }
 
