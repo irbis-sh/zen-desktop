@@ -12,12 +12,15 @@ const shouldPrune = Symbol('shouldPrune');
 const openArgs = Symbol('openArgs');
 const substitute = Symbol('substitute');
 
+// Response properties that send() defines on the page's request object.
+const RESPONSE_PROPS = ['readyState', 'responseURL', 'status', 'statusText', 'response', 'responseXML', 'responseText'];
+
 interface Uninitialized extends XMLHttpRequest {
   [shouldPrune]?: boolean;
 }
 
 interface ToPrune extends XMLHttpRequest {
-  [shouldPrune]: true;
+  [shouldPrune]: boolean;
   [requestHeaders]: [string, string][];
   [openArgs]: Parameters<typeof XMLHttpRequest.prototype.open>;
   [substitute]?: XMLHttpRequest;
@@ -58,6 +61,17 @@ export function jsonPruneXHRResponse(
 
   XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, {
     apply: (target, thisArg: ExtendedXHR, args: Parameters<typeof XMLHttpRequest.prototype.open>) => {
+      // The page is reusing the object. Drop the previous response, which would otherwise hide the new one.
+      const previous = thisArg[substitute];
+      if (previous !== undefined) {
+        thisArg[substitute] = undefined;
+        previous.abort();
+        for (const prop of RESPONSE_PROPS) {
+          Reflect.deleteProperty(thisArg, prop);
+        }
+      }
+      thisArg[shouldPrune] = false;
+
       if (!matchXhrArgs(parsedProps, ...args)) {
         return Reflect.apply(target, thisArg, args);
       }
@@ -152,9 +166,20 @@ export function jsonPruneXHRResponse(
           logger.error('Error parsing/pruning response', ex);
         }
 
+        // The page may have opened the object again, which drops this request. This is checked after the await above.
+        if (thisArg[substitute] !== subsReq) {
+          return;
+        }
+        // Configurable, so that open() can remove them if the page reuses the object.
+        for (const descriptor of Object.values(newProps)) {
+          descriptor.configurable = true;
+        }
         Object.defineProperties(thisArg, newProps);
 
         setTimeout(() => {
+          if (thisArg[substitute] !== subsReq) {
+            return;
+          }
           // Executing this from within setTimeout to accommodate clients that set event handlers after calling send.
           thisArg.dispatchEvent(new Event('readystatechange'));
           thisArg.dispatchEvent(new Event('load'));
@@ -175,13 +200,15 @@ export function jsonPruneXHRResponse(
       }
       subsReq.withCredentials = thisArg.withCredentials;
 
+      // Set before sending, as a synchronous request receives its response before send() returns.
+      thisArg[substitute] = subsReq;
       try {
         nativeSend.apply(subsReq, args);
       } catch (ex) {
         logger.error('Error sending substitute request', ex);
+        thisArg[substitute] = undefined;
         return Reflect.apply(target, thisArg, args);
       }
-      thisArg[substitute] = subsReq;
     },
   });
 

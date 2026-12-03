@@ -326,6 +326,76 @@ describe('json-prune-xhr-response', () => {
     });
   });
 
+  test('prunes the response of a reused request object', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }), { 'content-type': 'application/json' });
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    let loads = 0;
+    xhr.addEventListener('load', () => {
+      loads++;
+      expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
+      if (loads === 2) {
+        done();
+        return;
+      }
+
+      xhr.open('GET', 'test');
+      expect(xhr.getResponseHeader('Content-Type')).toBeNull();
+      xhr.send();
+    });
+    xhr.open('GET', 'test');
+    xhr.send();
+  });
+
+  test('drops the response of a request the page opened again while in flight', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    let loads = 0;
+    xhr.addEventListener('load', () => {
+      loads++;
+    });
+    xhr.open('GET', 'test');
+    xhr.send();
+    xhr.open('GET', 'test');
+    xhr.send();
+
+    setTimeout(() => {
+      expect(loads).toBe(1);
+      done();
+    }, 50);
+  });
+
+  test('leaves a reused request object alone if the next request does not match', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b', '', 'url:ads');
+
+    const xhr = new XMLHttpRequest();
+    let loads = 0;
+    xhr.addEventListener('readystatechange', () => {
+      if (xhr.readyState !== XMLHttpRequest.DONE) {
+        return;
+      }
+      loads++;
+      if (loads === 1) {
+        expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
+        xhr.open('GET', 'content');
+        xhr.send();
+        return;
+      }
+
+      expect(xhr.responseText).toBe(JSON.stringify({ a: 123, b: 123 }));
+      done();
+    });
+    xhr.open('GET', 'ads');
+    xhr.send();
+  });
+
   test('prunes response if the stack matches the caller', (done) => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
