@@ -1,4 +1,5 @@
 import { Button, Tag } from '@blueprintjs/core';
+import { Browser, System } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -6,9 +7,8 @@ import './index.css';
 
 import { BrowserLink } from '@/common/BrowserLink';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { IsNoSelfUpdate } from 'wails/go/app/App';
-import { GetVersion } from 'wails/go/config/Config';
-import { BrowserOpenURL } from 'wails/runtime';
+import { IsNoSelfUpdate } from 'wails/app/app';
+import { GetVersion } from 'wails/config/config';
 
 import { AppRoutingSettings } from './AppRoutingSettings';
 import { AutostartSwitch } from './AutostartSwitch';
@@ -17,6 +17,7 @@ import { CAKeyStorageSwitch } from './CAKeyStorageSwitch';
 import { DNSSettings } from './DNSSettings';
 import { ExportDebugDataButton } from './ExportDebugDataButton';
 import { ExportLogsButton } from './ExportLogsButton';
+import { HideToMenuBarOnCloseSwitch } from './HideToMenuBarOnCloseSwitch';
 import { IgnoredHostsInput } from './IgnoredHostsInput';
 import { LocaleSelector } from './LocaleSelector';
 import { PACPortInput } from './PACPortInput';
@@ -59,6 +60,7 @@ export function SettingsManager() {
         <div className="settings-manager__section-body">
           <LocaleSelector />
           <AutostartSwitch />
+          {System.IsMac() && <HideToMenuBarOnCloseSwitch />}
           {state.showUpdateRadio && <AutoupdateSwitch />}
           <ThemeSelector />
           <div className="settings-manager__section--links">
@@ -110,7 +112,7 @@ export function SettingsManager() {
           size="small"
           icon="manual"
           className="settings-manager__about-button"
-          onClick={() => BrowserOpenURL(DOCS_URL)}
+          onClick={() => Browser.OpenURL(DOCS_URL)}
         >
           {t('settings.about.docs')}
         </Button>
@@ -119,7 +121,7 @@ export function SettingsManager() {
           size="small"
           icon="git-branch"
           className="settings-manager__about-button"
-          onClick={() => BrowserOpenURL(GITHUB_URL)}
+          onClick={() => Browser.OpenURL(GITHUB_URL)}
         >
           GitHub
         </Button>

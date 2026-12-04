@@ -1,6 +1,5 @@
+import { Browser } from '@wailsio/runtime';
 import { ReactNode } from 'react';
-
-import { BrowserOpenURL } from 'wails/runtime/runtime';
 
 export interface BrowserLinkProps {
   href: string;
@@ -8,18 +7,18 @@ export interface BrowserLinkProps {
 }
 
 /**
- * An accessible link that opens a URL in the default browser via BrowserOpenURL.
+ * An accessible link that opens a URL in the default browser via Browser.OpenURL.
  */
 export function BrowserLink({ href, children }: BrowserLinkProps) {
   return (
     <a
-      onClick={() => BrowserOpenURL(href)}
+      onClick={() => Browser.OpenURL(href)}
       tabIndex={0}
       role="button"
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          BrowserOpenURL(href);
+          Browser.OpenURL(href);
         }
       }}
     >

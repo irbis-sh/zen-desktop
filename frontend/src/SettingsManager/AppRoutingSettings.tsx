@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { SelectAppForRouting } from 'wails/go/app/App';
-import { GetRouting, SetRouting } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
+import { SelectAppForRouting } from 'wails/app/app';
+import { GetRouting, SetRouting } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 export function AppRoutingSettings() {
   const { t } = useTranslation();
@@ -21,7 +21,8 @@ export function AppRoutingSettings() {
 
   const loading = routing === null;
   const disabled = loading || isProxyRunning;
-  const showAllowlistEmptyWarning = routing?.mode === config.RoutingMode.ALLOWLIST && routing.appPaths.length === 0;
+  const showAllowlistEmptyWarning =
+    routing?.mode === config.RoutingMode.RoutingModeAllowlist && (routing.appPaths?.length ?? 0) === 0;
 
   async function saveRouting(nextRouting: config.RoutingConfig) {
     const previousRouting = routing;
@@ -53,11 +54,11 @@ export function AppRoutingSettings() {
       return;
     }
 
-    if (!path || routing.appPaths.includes(path)) {
+    if (!path || routing.appPaths?.includes(path)) {
       return;
     }
 
-    await saveRouting({ ...routing, appPaths: [...routing.appPaths, path] });
+    await saveRouting({ ...routing, appPaths: [...(routing.appPaths ?? []), path] });
   }
 
   async function removeApp(path: string) {
@@ -65,7 +66,7 @@ export function AppRoutingSettings() {
       return;
     }
 
-    await saveRouting({ ...routing, appPaths: routing.appPaths.filter((app) => app !== path) });
+    await saveRouting({ ...routing, appPaths: (routing.appPaths ?? []).filter((app) => app !== path) });
   }
 
   return (
@@ -80,16 +81,16 @@ export function AppRoutingSettings() {
               const mode = event.currentTarget.value as config.RoutingMode;
               void saveRouting({ ...routing, mode });
             }}
-            selectedValue={routing?.mode ?? config.RoutingMode.BLOCKLIST}
+            selectedValue={routing?.mode ?? config.RoutingMode.RoutingModeBlocklist}
           >
             <Radio
               label={t('appRoutingSettings.blocklistMode') as string}
-              value={config.RoutingMode.BLOCKLIST}
+              value={config.RoutingMode.RoutingModeBlocklist}
               disabled={disabled}
             />
             <Radio
               label={t('appRoutingSettings.allowlistMode') as string}
-              value={config.RoutingMode.ALLOWLIST}
+              value={config.RoutingMode.RoutingModeAllowlist}
               disabled={disabled}
             />
           </RadioGroup>

@@ -8,12 +8,10 @@ import (
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/irbis-sh/zen-desktop/internal/asset"
 	"github.com/irbis-sh/zen-desktop/internal/certgen"
@@ -32,20 +30,15 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/routing"
 	"github.com/irbis-sh/zen-desktop/internal/selfupdate"
 	"github.com/irbis-sh/zen-desktop/internal/sysproxy"
-	"github.com/irbis-sh/zen-desktop/internal/systray"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type App struct {
-	ctx context.Context
-	// name is the name of the application.
-	name string
+	desktop *desktop
 	// startupDone is closed once the application has fully started.
 	// It ensures that all dependencies are fully initialized
 	// before frontend-bound methods can use them.
 	startupDone        chan struct{}
-	startOnDomReady    bool
 	config             *config.Config
 	frontendEvents     *frontendEvents
 	proxy              *proxy.Proxy
@@ -73,7 +66,6 @@ type App struct {
 	// until restart.
 	hardwareKeyMu   sync.Mutex
 	hardwareKeyOK   bool
-	systrayMgr      *systray.Manager
 	filterListStore *filterliststore.FilterListStore
 	whitelistSrv    *whitelistserver.Server
 	// resolver is nil when the proxy uses the OS resolver.
@@ -86,22 +78,16 @@ type App struct {
 	// must not wait out a filter build, which StartProxy runs with proxyMu held.
 	dnsStatusMu sync.Mutex
 	dnsStatus   resolver.Status
-	restartMu   sync.Mutex
-	// pendingRestart records an armed restart.
-	pendingRestart      bool
-	pendingRestartStart bool
+	quit        quitState
 }
 
 // NewApp initializes the app.
-func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, error) {
-	if name == "" {
-		return nil, errors.New("name is empty")
-	}
+func NewApp(appConfig *config.Config) (*App, error) {
 	if appConfig == nil {
 		return nil, errors.New("config is nil")
 	}
 
-	certStore, err := certstore.NewDiskCertStore(appConfig, config.DataDir, constants.OrgName)
+	certStore, err := certstore.NewDiskCertStore(config.CAStatus{Config: appConfig}, config.DataDir, constants.OrgName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create cert store: %v", err)
 	}
@@ -118,33 +104,17 @@ func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, 
 	systemProxyManager := sysproxy.NewManager(appConfig.GetPACPort())
 
 	return &App{
-		name:               name,
 		startupDone:        make(chan struct{}),
 		config:             appConfig,
 		certStore:          certStore,
-		startOnDomReady:    startOnDomReady,
 		systemProxyManager: systemProxyManager,
 		filterListStore:    filterListStore,
 	}, nil
 }
 
-// commonStartup defines startup procedures common to all platforms.
-func (a *App) commonStartup(ctx context.Context) {
-	a.ctx = ctx
-
-	systrayMgr, err := systray.NewManager(a.name, func() {
-		a.StartProxy()
-	}, func() {
-		a.StopProxy()
-	})
-	if err != nil {
-		log.Fatalf("failed to initialize systray manager: %v", err)
-	}
-
-	a.systrayMgr = systrayMgr
-	a.frontendEvents = newFrontendEvents(ctx)
-	a.config.RunMigrations()
-	a.systrayMgr.Init(ctx)
+func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error {
+	a.frontendEvents = newFrontendEvents(a.desktop.app.Event)
+	config.RunMigrations(a.config)
 
 	su, err := selfupdate.NewSelfUpdater(a.config, a.frontendEvents)
 	if err != nil {
@@ -153,46 +123,8 @@ func (a *App) commonStartup(ctx context.Context) {
 		go su.RunScheduledUpdateChecks()
 	}
 
-	time.AfterFunc(time.Second, func() {
-		// This is a workaround for the issue where not all React components are mounted in time.
-		// StartProxy requires an active event listener on the frontend to show the user the correct proxy state.
-		// TODO: implement a more reliable solution.
-		if a.startOnDomReady {
-			a.StartProxy()
-		}
-	})
-
 	close(a.startupDone)
-}
-
-// BeforeClose runs when the user asks to quit. Returning true prevents the
-// window from closing.
-func (a *App) BeforeClose(ctx context.Context) bool {
-	log.Println("shutting down")
-	if err := a.StopProxy(); err != nil {
-		dialog, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
-			Type:          runtime.QuestionDialog,
-			Title:         "Quit error",
-			Message:       fmt.Sprintf("We've encountered an error while shutting down the proxy: %v. Do you want to quit anyway?", err),
-			Buttons:       []string{"Yes", "No"},
-			DefaultButton: "Yes",
-			CancelButton:  "No",
-		})
-		if err != nil {
-			return false
-		}
-		if dialog != "Yes" {
-			// The quit was cancelled; don't leave a relaunch armed for a
-			// later normal quit.
-			a.restartMu.Lock()
-			a.pendingRestart = false
-			a.restartMu.Unlock()
-			return true
-		}
-		return false
-	}
-	a.systrayMgr.Quit()
-	return false
+	return nil
 }
 
 // StartProxy starts the proxy.
@@ -217,7 +149,7 @@ func (a *App) StartProxy() (err error) {
 	if a.proxyOn {
 		return nil
 	}
-	if a.stopPending.Load() {
+	if a.stopPending.Load() || a.quit.inProgress() {
 		// A StopProxy is already queued behind us; building would only hand
 		// it more to tear down.
 		return errBuildAborted
@@ -317,7 +249,7 @@ func (a *App) StartProxy() (err error) {
 
 	a.proxyOn = true
 
-	a.systrayMgr.OnProxyStarted()
+	a.desktop.setProtectionLabel(true)
 
 	if trustCaveat != nil {
 		a.frontendEvents.OnCASystemTrustUnavailable(trustCaveat)
@@ -463,7 +395,7 @@ func (a *App) StopProxy() (err error) {
 	a.proxy = nil
 	a.proxyOn = false
 
-	a.systrayMgr.OnProxyStopped()
+	a.desktop.setProtectionLabel(false)
 
 	return nil
 }
@@ -530,7 +462,7 @@ func (a *App) SetCAKeyStorage(storage config.KeyStorageType) (err error) {
 		// the user from switching back to disk when the hardware is what broke.
 		log.Printf("discard CA key: %v", err)
 	}
-	if err := a.config.SetKeyStorage(storage); err != nil {
+	if err := config.SetKeyStorage(a.config, storage); err != nil {
 		return err
 	}
 
@@ -566,28 +498,20 @@ func (a *App) OpenLogsDirectory() error {
 func (a *App) SelectAppForRouting() (string, error) {
 	<-a.startupDone
 
-	const dialogTitle = "Select app"
-
+	options := application.OpenFileDialogOptions{Title: "Select app", Window: a.desktop.window}
 	switch goruntime.GOOS {
 	case "darwin":
-		return runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
-			Title:                      dialogTitle,
-			DefaultDirectory:           "/Applications",
-			Filters:                    []runtime.FileFilter{{DisplayName: "Applications", Pattern: "*.app"}},
-			TreatPackagesAsDirectories: true,
-		})
+		options.Directory = "/Applications"
+		options.CanChooseDirectories = true
+		options.TreatsFilePackagesAsDirectories = true
+		options.Filters = []application.FileFilter{{DisplayName: "Applications", Pattern: "*.app"}}
 	case "windows":
-		return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-			Title:   dialogTitle,
-			Filters: []runtime.FileFilter{{DisplayName: "Applications", Pattern: "*.exe"}},
-		})
+		options.Filters = []application.FileFilter{{DisplayName: "Applications", Pattern: "*.exe"}}
 	case "linux":
-		return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-			Title: dialogTitle,
-		})
 	default:
-		return "", fmt.Errorf("unsupported platform")
+		return "", errors.New("unsupported platform")
 	}
+	return fileDialogResult(a.desktop.app.Dialog.OpenFileWithOptions(&options).PromptForSingleSelection())
 }
 
 // ExportCustomFilterLists asks for a destination and writes the custom filter
@@ -607,13 +531,15 @@ func (a *App) ExportCustomFilterLists() (bool, error) {
 		return false, err
 	}
 
-	filePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title:           "Export Custom Filter Lists",
-		DefaultFilename: "filter-lists.json",
-		Filters: []runtime.FileFilter{
+	filePath, err := a.desktop.app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:    "Export Custom Filter Lists",
+		Filename: "filter-lists.json",
+		Window:   a.desktop.window,
+		Filters: []application.FileFilter{
 			{DisplayName: "JSON", Pattern: "*.json"},
 		},
-	})
+	}).PromptForSingleSelection()
+	filePath, err = fileDialogResult(filePath, err)
 
 	if err != nil {
 		log.Printf("failed to open file dialog: %v", err)
@@ -637,12 +563,14 @@ func (a *App) ExportCustomFilterLists() (bool, error) {
 func (a *App) ImportCustomFilterLists() (bool, error) {
 	<-a.startupDone
 
-	filePath, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
-		Title: "Import Custom Filter Lists",
-		Filters: []runtime.FileFilter{
+	filePath, err := a.desktop.app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:  "Import Custom Filter Lists",
+		Window: a.desktop.window,
+		Filters: []application.FileFilter{
 			{DisplayName: "JSON", Pattern: "*.json"},
 		},
-	})
+	}).PromptForSingleSelection()
+	filePath, err = fileDialogResult(filePath, err)
 
 	if err != nil {
 		return false, err
@@ -680,69 +608,10 @@ func (a *App) IsNoSelfUpdate() bool {
 	return selfupdate.NoSelfUpdate == "true"
 }
 
-func (a *App) OnSecondInstanceLaunch(secondInstanceData options.SecondInstanceData) {
-	start, hidden := parseLaunchArgs(secondInstanceData.Args)
-	if !hidden {
-		runtime.WindowUnmaximise(a.ctx)
-		runtime.Show(a.ctx)
+func fileDialogResult(path string, err error) (string, error) {
+	// Wails 3.1 propagates Windows file-dialog cancellation as a private sentinel.
+	if err != nil && err.Error() == "cancelled by user" {
+		return "", nil
 	}
-	if start {
-		a.StartProxy()
-	}
-}
-
-func parseLaunchArgs(args []string) (start, hidden bool) {
-	for _, arg := range args {
-		if arg == "-start" || arg == "--start" {
-			start = true
-		}
-		if arg == "-hidden" || arg == "--hidden" {
-			hidden = true
-		}
-	}
-	return start, hidden
-}
-
-// RestartApplication schedules a relaunch of the application and quits.
-// The replacement process is spawned by [App.RunPendingRestart] only after the
-// Wails runtime has shut down: spawning it here would race the
-// single-instance lock, which this process holds until it exits, making the
-// new process hand its arguments to this dying one and exit instead of
-// starting up. A failure to spawn the replacement is logged, not surfaced
-// to the caller.
-func (a *App) RestartApplication() error {
-	a.proxyMu.Lock()
-	proxyOn := a.proxyOn
-	a.proxyMu.Unlock()
-
-	a.restartMu.Lock()
-	a.pendingRestart, a.pendingRestartStart = true, proxyOn
-	a.restartMu.Unlock()
-
-	runtime.Quit(a.ctx)
-	return nil
-}
-
-// RunPendingRestart spawns the replacement process recorded by
-// [App.RestartApplication], if any. It must only be called after wails.Run has
-// returned, when this process is about to release the single-instance lock.
-func (a *App) RunPendingRestart() {
-	a.restartMu.Lock()
-	pending, start := a.pendingRestart, a.pendingRestartStart
-	a.restartMu.Unlock()
-	if !pending {
-		return
-	}
-
-	// --hidden is deliberately not carried over: a restart is user-initiated,
-	// so the window must be visible. Any flag added in future is dropped on
-	// restart unless it is handled here.
-	var args []string
-	if start {
-		args = []string{"--start"}
-	}
-	cmd := exec.Command(os.Args[0], args...) // #nosec G204 G702 -- re-executing our own binary with a fixed argv is ok
-	if err := cmd.Start(); err != nil {
-		log.Printf("failed to restart application: %v", err)
-	}
+	return path, err
 }
