@@ -106,7 +106,8 @@ type Config struct {
 		PACPort      int           `json:"pacPort"`
 		Routing      RoutingConfig `json:"routing"`
 	} `json:"proxy"`
-	UpdatePolicy UpdatePolicyType `json:"updatePolicy"`
+	HideToMenuBarOnClose bool             `json:"hideToMenuBarOnClose,omitempty"`
+	UpdatePolicy         UpdatePolicyType `json:"updatePolicy"`
 	// DNS is at the top level, rather than under Proxy, so that system-wide DNS can use it
 	// too.
 	DNS DNSConfig `json:"dns"`

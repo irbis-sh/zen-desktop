@@ -223,6 +223,11 @@
       "light": "Light",
       "system": "Follow system theme"
     },
+    "hideToMenuBarOnClose": {
+      "label": "Hide to menu bar on close",
+      "description": "Keep Zen in the menu bar and hide its Dock icon when you close the window.",
+      "error": "Could not save the menu bar preference: {{error}}"
+    },
     "updates": {
       "automaticUpdates": "Automatically download updates",
       "description": "When enabled, Zen will automatically check for updates",

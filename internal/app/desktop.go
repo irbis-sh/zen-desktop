@@ -13,14 +13,19 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/constants"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/services/dock"
 )
 
 //go:embed icons/tray.png
 var trayIcon []byte
 
+//go:embed icons/tray-template.png
+var trayTemplate []byte
+
 type desktop struct {
 	app           *application.App
 	window        *application.WebviewWindow
+	dock          *dock.DockService
 	protection    *application.MenuItem
 	trayAvailable func() bool
 	started       chan struct{}
@@ -53,6 +58,12 @@ func Run(zen *App, assets fs.FS, start, hidden bool) error {
 		},
 	}
 	setWindowsOptions(&options)
+	if runtime.GOOS == "darwin" {
+		d.dock = dock.New()
+		if hidden && zen.config.GetHideToMenuBarOnClose() {
+			options.Mac.ActivationPolicy = application.ActivationPolicyAccessory
+		}
+	}
 
 	d.app = application.New(options)
 	d.trayAvailable = d.watchTrayHost()
@@ -80,6 +91,11 @@ func Run(zen *App, assets fs.FS, start, hidden bool) error {
 		menu.AddRole(application.EditMenu)
 		menu.AddRole(application.WindowMenu)
 		d.app.Menu.Set(menu)
+		// Replace Wails' automatic reopen so the window and Dock are restored together.
+		d.app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
+			event.Cancel()
+			d.showWindow()
+		})
 	}
 
 	d.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
@@ -92,10 +108,6 @@ func Run(zen *App, assets fs.FS, start, hidden bool) error {
 }
 
 func (a *App) setupTray() {
-	if runtime.GOOS == "darwin" {
-		// macOS has no menu bar item; the Dock icon reopens the window.
-		return
-	}
 	d := a.desktop
 	tray := d.app.SystemTray.New()
 	menu := d.app.Menu.New()
@@ -113,6 +125,8 @@ func (a *App) setupTray() {
 	tray.SetIcon(trayIcon).SetMenu(menu)
 	tray.SetTooltip(constants.AppName)
 	switch runtime.GOOS {
+	case "darwin":
+		tray.SetTemplateIcon(trayTemplate).OnClick(func() { go d.showWindow() })
 	case "windows":
 		tray.OnClick(tray.ShowMenu)
 	case "linux":
@@ -137,6 +151,9 @@ func (a *App) onWindowClosing(event *application.WindowEvent) {
 
 	d.window.Hide()
 	d.hidden = true
+	if d.dock != nil && a.config.GetHideToMenuBarOnClose() {
+		d.dock.HideAppIcon()
+	}
 }
 
 func (d *desktop) showWindow() {
@@ -147,6 +164,10 @@ func (d *desktop) showWindow() {
 }
 
 func (d *desktop) showWindowLocked() {
+	if d.dock != nil && d.hidden {
+		// DockService synchronously dispatches to AppKit's main queue.
+		d.dock.ShowAppIcon()
+	}
 	d.hidden = false
 	d.window.Show()
 	if d.window.IsMinimised() {
@@ -156,9 +177,6 @@ func (d *desktop) showWindowLocked() {
 }
 
 func (d *desktop) setProtectionLabel(running bool) {
-	if d.protection == nil {
-		return
-	}
 	label := "Start"
 	if running {
 		label = "Stop"
