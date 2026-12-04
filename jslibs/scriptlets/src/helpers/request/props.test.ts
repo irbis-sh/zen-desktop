@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { parsePropsToMatch } from './props';
+import { matchXhrArgs, parsePropsToMatch } from './props';
 
 describe('parsePropsToMatch', () => {
   test('keeps colons in values', () => {
@@ -40,5 +40,14 @@ describe('parsePropsToMatch', () => {
 
   test('throws on a known key without a value', () => {
     expect(() => parsePropsToMatch('method:')).toThrow();
+  });
+});
+
+describe('matchXhrArgs', () => {
+  test('matches repeated requests with a global pattern', () => {
+    const props = parsePropsToMatch('url:/ads/g');
+
+    expect(matchXhrArgs(props, 'GET', 'https://example.com/ads', true)).toBe(true);
+    expect(matchXhrArgs(props, 'GET', 'https://example.com/ads', true)).toBe(true);
   });
 });

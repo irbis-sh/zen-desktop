@@ -104,5 +104,7 @@ function matchProp(prop: string | RegExp, value: string): boolean {
   if (typeof prop === 'string') {
     return prop === value;
   }
+  // With the g or y flag, test() starts from where the last match ended, so an identical request could fail to match.
+  prop.lastIndex = 0;
   return prop.test(value);
 }
