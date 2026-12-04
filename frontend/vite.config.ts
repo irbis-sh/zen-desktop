@@ -9,7 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
-      wails: fileURLToPath(new URL('./wailsjs', import.meta.url)),
+      wails: fileURLToPath(new URL('./bindings/github.com/irbis-sh/zen-desktop/internal', import.meta.url)),
     },
   },
 });

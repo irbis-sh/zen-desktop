@@ -45,7 +45,7 @@ main() {
   grep -qxF "$path_line" ~/.zshenv 2>/dev/null || echo "$path_line" >>~/.zshenv
   eval "$path_line"
 
-  go install "github.com/wailsapp/wails/v2/cmd/wails@$wails_version"
+  go install "github.com/wailsapp/wails/v3/cmd/wails3@$wails_version"
   go install github.com/go-task/task/v3/cmd/task@latest
 
   echo "provision: done ($(go version | cut -d' ' -f3), node $(node --version), wails $wails_version)"

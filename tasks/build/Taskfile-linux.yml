@@ -6,19 +6,52 @@ vars:
     sh: git describe --tags --always --abbrev=0
   INSTANCE_ID:
     sh: node -e 'const {randomUUID}=require("node:crypto");console.log(randomUUID());'
+  RELEASE_LDFLAGS: >-
+    -s -w
+    -X github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}
+    -X github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}
 
 tasks:
   prod:
     desc: Create a production build of the application.
     cmds:
-      - wails build -o Zen -platform "linux/{{default .ARCH64 .ARCH}}" -ldflags "-X 'github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}' -X 'github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}'" -m -skipbindings -tags prod,webkit2_41
+      - task: :frontend:build
+      - task: binary
+        vars:
+          TAGS: production,prod
+          LDFLAGS: '{{.RELEASE_LDFLAGS}}'
 
   prod-noupdate:
     desc: Create a production build of the application with self-updates disabled.
     cmds:
-      - wails build -o Zen -platform "linux/{{default .ARCH64 .ARCH}}" -ldflags "-X 'github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}' -X 'github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}' -X 'github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true'" -m -skipbindings -tags prod,webkit2_41
+      - task: :frontend:build
+      - task: binary
+        vars:
+          TAGS: production,prod
+          LDFLAGS: '{{.RELEASE_LDFLAGS}} -X github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true'
+
+  dev:
+    cmds:
+      - task: binary
+        vars:
+          TAGS: '{{if ne .LIVE "true"}}production{{end}}'
+
+  run:
+    cmd: build/bin/Zen
+
+  binary:
+    internal: true
+    env:
+      GOARCH: '{{default .ARCH64 .ARCH}}'
+      CGO_ENABLED: '1'
+    cmds:
+      - mkdir -p build/bin
+      - >-
+        go build -mod=readonly -trimpath -tags "gtk3{{if .TAGS}},{{.TAGS}}{{end}}"
+        {{if .LDFLAGS}}-ldflags "{{.LDFLAGS}}"{{end}}
+        -o build/bin/Zen .
 
   deps:
     desc: Install the apt dependencies required to create a production build.
     cmds:
-      - sudo apt update && sudo apt install gcc libgtk-3-0 gcc-aarch64-linux-gnu libwebkit2gtk-4.1-dev libxapp-dev
+      - sudo apt update && sudo apt install gcc libgtk-3-0 gcc-aarch64-linux-gnu libwebkit2gtk-4.1-dev libx11-dev

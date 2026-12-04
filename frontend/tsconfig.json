@@ -12,7 +12,7 @@
     "moduleResolution": "bundler",
     "paths": {
       "@/*": ["./src/*"],
-      "wails/*": ["./wailsjs/*"]
+      "wails/*": ["./bindings/github.com/irbis-sh/zen-desktop/internal/*"]
     },
     "resolveJsonModule": true,
     "isolatedModules": true,
