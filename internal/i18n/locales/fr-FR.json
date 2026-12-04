@@ -10,6 +10,12 @@
     "filterList": "Liste de filtres\u00a0:",
     "allow": "Autoriser"
   },
+  "menuBar": {
+    "close": "Fermer la fenêtre",
+    "hide": "Masquer dans la barre des menus",
+    "open": "Ouvrir Zen",
+    "quit": "Quitter Zen"
+  },
   "errorPage": {
     "technicalDetails": "Détails techniques",
     "retry": "Réessayer",

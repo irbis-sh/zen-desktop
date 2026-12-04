@@ -173,6 +173,12 @@
     "help": "Aiuto",
     "placeholder": "Aggiungi qui le tue regole personalizzate..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Nasconde l’icona del Dock quando chiudi la finestra. Zen continua a funzionare.",
+    "label": "Nascondi nella barra dei menu alla chiusura",
+    "loadError": "Impossibile leggere l’impostazione della barra dei menu: {{error}}",
+    "saveError": "Impossibile modificare l’impostazione della barra dei menu: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "registro modifiche",

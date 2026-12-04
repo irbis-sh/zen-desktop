@@ -10,6 +10,12 @@
     "filterList": "過濾清單：",
     "allow": "允許"
   },
+  "menuBar": {
+    "close": "關閉視窗",
+    "hide": "隱藏至選單列",
+    "open": "開啟 Zen",
+    "quit": "結束 Zen"
+  },
   "errorPage": {
     "technicalDetails": "技術詳細資訊",
     "retry": "重試",

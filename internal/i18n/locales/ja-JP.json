@@ -10,6 +10,12 @@
     "filterList": "フィルターリスト:",
     "allow": "許可"
   },
+  "menuBar": {
+    "close": "ウインドウを閉じる",
+    "hide": "メニューバーに隠す",
+    "open": "Zenを開く",
+    "quit": "Zenを終了"
+  },
   "errorPage": {
     "technicalDetails": "技術的な詳細",
     "retry": "再試行",

@@ -10,6 +10,12 @@
     "filterList": "Danh sách bộ lọc:",
     "allow": "Cho phép"
   },
+  "menuBar": {
+    "close": "Đóng cửa sổ",
+    "hide": "Ẩn vào thanh menu",
+    "open": "Mở Zen",
+    "quit": "Thoát Zen"
+  },
   "errorPage": {
     "technicalDetails": "Chi tiết kỹ thuật",
     "retry": "Thử lại",

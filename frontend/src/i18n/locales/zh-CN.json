@@ -173,6 +173,12 @@
     "help": "帮助",
     "placeholder": "在此添加您的自定义规则..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "关闭窗口时隐藏程序坞图标。Zen 会继续运行。",
+    "label": "关闭窗口时隐藏到菜单栏",
+    "loadError": "无法读取菜单栏设置：{{error}}",
+    "saveError": "无法更改菜单栏设置：{{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "更新日志",

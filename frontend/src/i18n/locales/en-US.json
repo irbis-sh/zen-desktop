@@ -173,6 +173,12 @@
     "help": "Help",
     "placeholder": "Add your custom rules here..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Hide the Dock icon when you close the window. Zen keeps running.",
+    "label": "Hide to menu bar on close",
+    "loadError": "Could not read the menu bar setting: {{error}}",
+    "saveError": "Could not change the menu bar setting: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "changelog",

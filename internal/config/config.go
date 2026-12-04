@@ -136,7 +136,8 @@ type Config struct {
 	// too.
 	DNS DNSConfig `json:"dns"`
 
-	Locale string `json:"locale"`
+	Locale               string `json:"locale"`
+	HideToMenuBarOnClose bool   `json:"hideToMenuBarOnClose,omitempty"`
 
 	// firstLaunch is true if the application is being run for the first time.
 	firstLaunch bool

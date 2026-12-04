@@ -173,6 +173,12 @@
     "help": "Trợ giúp",
     "placeholder": "Thêm quy tắc tùy chỉnh của bạn vào đây..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Ẩn biểu tượng Dock khi bạn đóng cửa sổ. Zen vẫn tiếp tục chạy.",
+    "label": "Ẩn vào thanh menu khi đóng",
+    "loadError": "Không đọc được cài đặt thanh menu: {{error}}",
+    "saveError": "Không thay đổi được cài đặt thanh menu: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "nhật ký thay đổi",

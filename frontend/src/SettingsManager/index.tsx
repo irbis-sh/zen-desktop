@@ -17,6 +17,7 @@ import { CAKeyStorageSwitch } from './CAKeyStorageSwitch';
 import { DNSSettings } from './DNSSettings';
 import { ExportDebugDataButton } from './ExportDebugDataButton';
 import { ExportLogsButton } from './ExportLogsButton';
+import { HideToMenuBarOnCloseSwitch } from './HideToMenuBarOnCloseSwitch';
 import { IgnoredHostsInput } from './IgnoredHostsInput';
 import { LocaleSelector } from './LocaleSelector';
 import { PACPortInput } from './PACPortInput';
@@ -59,6 +60,7 @@ export function SettingsManager() {
         <div className="settings-manager__section-body">
           <LocaleSelector />
           <AutostartSwitch />
+          <HideToMenuBarOnCloseSwitch />
           {state.showUpdateRadio && <AutoupdateSwitch />}
           <ThemeSelector />
           <div className="settings-manager__section--links">

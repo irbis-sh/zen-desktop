@@ -173,6 +173,12 @@
     "help": "說明",
     "placeholder": "在此新增您的自訂規則..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "關閉視窗時隱藏 Dock 圖示。Zen 會繼續執行。",
+    "label": "關閉視窗時隱藏至選單列",
+    "loadError": "無法讀取選單列設定：{{error}}",
+    "saveError": "無法變更選單列設定：{{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "更新記錄",

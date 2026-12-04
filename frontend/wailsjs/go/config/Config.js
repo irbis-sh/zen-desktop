@@ -34,6 +34,10 @@ export function GetFirstLaunch() {
   return window['go']['config']['Config']['GetFirstLaunch']();
 }
 
+export function GetHideToMenuBarOnClose() {
+  return window['go']['config']['Config']['GetHideToMenuBarOnClose']();
+}
+
 export function GetIgnoredHosts() {
   return window['go']['config']['Config']['GetIgnoredHosts']();
 }
@@ -96,6 +100,10 @@ export function SetDNSServer(arg1) {
 
 export function SetDNSSystemDomains(arg1) {
   return window['go']['config']['Config']['SetDNSSystemDomains'](arg1);
+}
+
+export function SetHideToMenuBarOnClose(arg1) {
+  return window['go']['config']['Config']['SetHideToMenuBarOnClose'](arg1);
 }
 
 export function SetIgnoredHosts(arg1) {

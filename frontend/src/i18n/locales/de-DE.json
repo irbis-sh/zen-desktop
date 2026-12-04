@@ -173,6 +173,12 @@
     "help": "Hilfe",
     "placeholder": "Fügen Sie hier Ihre eigenen Regeln hinzu..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Blendet beim Schließen des Fensters das Dock-Symbol aus. Zen läuft weiter.",
+    "label": "Beim Schließen in die Menüleiste ausblenden",
+    "loadError": "Die Menüleisteneinstellung konnte nicht gelesen werden: {{error}}",
+    "saveError": "Die Menüleisteneinstellung konnte nicht geändert werden: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "Änderungsprotokoll",

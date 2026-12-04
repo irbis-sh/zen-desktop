@@ -173,6 +173,12 @@
     "help": "ヘルプ",
     "placeholder": "ここにカスタムルールを追加してください..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "ウィンドウを閉じるとDockアイコンが非表示になります。Zenは動作を続けます。",
+    "label": "ウィンドウを閉じたらメニューバーに隠す",
+    "loadError": "メニューバーの設定を読み込めませんでした：{{error}}",
+    "saveError": "メニューバーの設定を変更できませんでした：{{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "変更履歴",

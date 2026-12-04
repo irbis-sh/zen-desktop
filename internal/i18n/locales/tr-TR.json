@@ -10,6 +10,12 @@
     "filterList": "Filtre listesi:",
     "allow": "İzin ver"
   },
+  "menuBar": {
+    "close": "Pencereyi Kapat",
+    "hide": "Menü çubuğuna gizle",
+    "open": "Zen’i Aç",
+    "quit": "Zen’den Çık"
+  },
   "errorPage": {
     "technicalDetails": "Teknik ayrıntılar",
     "retry": "Yeniden dene",

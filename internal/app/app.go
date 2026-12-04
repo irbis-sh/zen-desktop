@@ -46,6 +46,7 @@ type App struct {
 	// before frontend-bound methods can use them.
 	startupDone        chan struct{}
 	startOnDomReady    bool
+	startHidden        bool
 	config             *config.Config
 	frontendEvents     *frontendEvents
 	proxy              *proxy.Proxy
@@ -93,7 +94,7 @@ type App struct {
 }
 
 // NewApp initializes the app.
-func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, error) {
+func NewApp(name string, appConfig *config.Config, startOnDomReady, startHidden bool) (*App, error) {
 	if name == "" {
 		return nil, errors.New("name is empty")
 	}
@@ -123,6 +124,7 @@ func NewApp(name string, appConfig *config.Config, startOnDomReady bool) (*App, 
 		config:             appConfig,
 		certStore:          certStore,
 		startOnDomReady:    startOnDomReady,
+		startHidden:        startHidden,
 		systemProxyManager: systemProxyManager,
 		filterListStore:    filterListStore,
 	}, nil
@@ -170,6 +172,9 @@ func (a *App) commonStartup(ctx context.Context) {
 func (a *App) BeforeClose(ctx context.Context) bool {
 	log.Println("shutting down")
 	if err := a.StopProxy(); err != nil {
+		if goruntime.GOOS == "darwin" {
+			a.systrayMgr.ShowWindow(ctx)
+		}
 		dialog, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{
 			Type:          runtime.QuestionDialog,
 			Title:         "Quit error",
@@ -683,8 +688,8 @@ func (a *App) IsNoSelfUpdate() bool {
 func (a *App) OnSecondInstanceLaunch(secondInstanceData options.SecondInstanceData) {
 	start, hidden := parseLaunchArgs(secondInstanceData.Args)
 	if !hidden {
-		runtime.WindowUnmaximise(a.ctx)
-		runtime.Show(a.ctx)
+		<-a.startupDone
+		a.systrayMgr.ShowWindow(a.ctx)
 	}
 	if start {
 		a.StartProxy()

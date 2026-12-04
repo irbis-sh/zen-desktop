@@ -10,6 +10,12 @@
     "filterList": "Filterliste:",
     "allow": "Zulassen"
   },
+  "menuBar": {
+    "close": "Fenster schließen",
+    "hide": "In Menüleiste ausblenden",
+    "open": "Zen öffnen",
+    "quit": "Zen beenden"
+  },
   "errorPage": {
     "technicalDetails": "Technische Details",
     "retry": "Erneut versuchen",
