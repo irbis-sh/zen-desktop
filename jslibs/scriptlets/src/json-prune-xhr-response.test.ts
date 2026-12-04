@@ -154,19 +154,16 @@ describe('json-prune-xhr-response', () => {
     });
   });
 
-  test('prunes a synchronous request', (done) => {
+  test('prunes a synchronous request', () => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
     jsonPruneXHRResponse('b');
 
     const xhr = new XMLHttpRequest();
     xhr.open('GET', 'test', false);
-    expect(() => xhr.send()).not.toThrow();
+    xhr.send();
 
-    xhr.addEventListener('readystatechange', () => {
-      expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
-      done();
-    });
+    expect(xhr.responseText).toBe(JSON.stringify({ a: 123 }));
   });
 
   test("doesn't prune response on a non-matching domain name", (done) => {
@@ -389,6 +386,22 @@ describe('json-prune-xhr-response', () => {
     xhr.send();
   });
 
+  test('applies every rule that matches a request', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123, c: 123 }), { 'content-type': 'application/json' });
+
+    jsonPruneXHRResponse('a');
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    xhr.addEventListener('load', () => {
+      expect(xhr.responseText).toBe(JSON.stringify({ c: 123 }));
+      expect(xhr.getResponseHeader('Content-Type')).toBe('application/json');
+      done();
+    });
+    xhr.open('GET', 'test');
+    xhr.send();
+  });
+
   test("doesn't fire load for a request the page opened again in its readystatechange handler", (done) => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
@@ -482,6 +495,16 @@ describe('json-prune-xhr-response', () => {
 // unless lookups on the page's request reach the substitute request.
 function setupFakeServer(body: string, headers: Record<string, string> = {}): void {
   const sent = new WeakSet<XMLHttpRequest>();
+  const synchronous = new WeakSet<XMLHttpRequest>();
+  const nativeOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...args: [string, string, boolean?]) {
+    if (args.length >= 3 && !args[2]) {
+      synchronous.add(this);
+    } else {
+      synchronous.delete(this);
+    }
+    return Reflect.apply(nativeOpen, this, args);
+  } as typeof XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.send = function (this: XMLHttpRequest) {
     sent.add(this);
     Object.defineProperties(this, {
@@ -489,7 +512,12 @@ function setupFakeServer(body: string, headers: Record<string, string> = {}): vo
       response: { get: () => encode(body, this.responseType) },
       responseText: { value: body },
     });
-    setTimeout(() => this.dispatchEvent(new Event('readystatechange')), 1);
+    // Like browsers, a synchronous request completes before send() returns.
+    if (synchronous.has(this)) {
+      this.dispatchEvent(new Event('readystatechange'));
+    } else {
+      setTimeout(() => this.dispatchEvent(new Event('readystatechange')), 1);
+    }
   };
   XMLHttpRequest.prototype.getResponseHeader = function (this: XMLHttpRequest, name: string) {
     return sent.has(this) ? (headers[name.toLowerCase()] ?? null) : null;
