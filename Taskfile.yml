@@ -6,6 +6,11 @@ includes:
   scriptlets: jslibs/scriptlets/Taskfile.yml
   extended-css: jslibs/extended-css/Taskfile.yml
 
+vars:
+  PRODUCT_VERSION:
+    sh: node -p "require('node:fs').readFileSync('build/version.txt', 'utf8').trim()"
+  LINUX_TAG: '{{if eq OS "linux"}}-tags gtk3{{end}}'
+
 tasks:
   default:
     desc: Runs the dev task.
@@ -15,18 +20,34 @@ tasks:
   dev:
     desc: Runs the application in development mode.
     cmds:
-      - wails dev -tags webkit2_41
+      - task: frontend:install
+      - wails3 dev -config build/config.yml -port 5173
 
   build-dev:
     desc: Create a development build of the application.
     cmds:
-      - wails build -tags webkit2_41
+      - task: frontend:build
+      - task: build:dev
+        vars:
+          LIVE: '{{.LIVE}}'
+
+  dev:run:
+    cmds:
+      - task: build:run
+
+  bindings:
+    desc: Generate Wails TypeScript bindings.
+    cmds:
+      # Embed needs an asset path even when binding generation runs before Vite.
+      - mkdir -p frontend/dist
+      - cmd: test -f frontend/dist/index.html || touch frontend/dist/index.html
+      - wails3 generate bindings -ts -i -noindex -noevents -d frontend/bindings -f "{{.LINUX_TAG}}" .
 
   test-go:
     desc: Run Go tests.
     cmds:
       # No -cover: combined with -race it makes the internal/ruletree tests about 9 times slower.
-      - go test -race ./...
+      - go test {{.LINUX_TAG}} -race ./...
 
   test:
     desc: Run Go, scriptlets, and extended-css tests.
@@ -50,7 +71,7 @@ tasks:
   lint-go:
     desc: Run Go linters.
     cmds:
-      - golangci-lint run
+      - golangci-lint run {{if eq OS "linux"}}--build-tags=gtk3{{end}}
 
   fmt-go:
     desc: Run go fmt on improperly formatted Go files.

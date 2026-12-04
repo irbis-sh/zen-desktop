@@ -63,7 +63,7 @@ var migrations = []migration{
 
 // RunMigrations brings the config, and any other state migrations touch, up to
 // date with this build.
-func (c *Config) RunMigrations() {
+func RunMigrations(c *Config) {
 	if Version == "development" {
 		log.Println("skipping migrations in development mode")
 		return

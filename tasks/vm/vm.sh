@@ -64,7 +64,7 @@ die() {
 # Reads the versions of the build tools from the same files CI reads them from.
 read_tool_versions() {
   GO_VERSION=$(sed -n 's/^go //p' "$REPO_ROOT/go.mod")
-  WAILS_VERSION=$(sed -n 's|.*github.com/wailsapp/wails/v2 \(v[^ ]*\).*|\1|p' "$REPO_ROOT/go.mod")
+  WAILS_VERSION=$(sed -n 's|.*github.com/wailsapp/wails/v3 \(v[^ ]*\).*|\1|p' "$REPO_ROOT/go.mod")
   NODE_VERSION=$(sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p' "$REPO_ROOT/frontend/package.json")
 }
 
@@ -139,11 +139,10 @@ guest_gui() {
 guest_sync() {
   "${os}_connect"
   # node_modules holds platform-specific binaries, so each guest installs its
-  # own. package.json.md5 is Wails' record of which package.json the
-  # node_modules next to it were installed from, so it stays with them.
+  # own.
   # rsync splits the value of -e at spaces unless they are inside quotes, and
   # the path of the SSH key can hold one.
-  rsync -a --delete --exclude .git --exclude node_modules --exclude /frontend/package.json.md5 \
+  rsync -a --delete --exclude .git --exclude node_modules \
     --exclude /.claude --exclude /build/bin \
     -e "ssh $(printf "'%s' " "${SSH_OPTS[@]}") -p $GUEST_SSH_PORT" "$REPO_ROOT/" "$GUEST_USER@$GUEST_HOST:zen/"
   guest_sync_git_stub

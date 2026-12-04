@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { AutostartSwitch } from '@/SettingsManager/AutostartSwitch';
 import { AutoupdateSwitch } from '@/SettingsManager/AutoupdateSwitch';
-import { IsNoSelfUpdate } from 'wails/go/app/App';
+import { IsNoSelfUpdate } from 'wails/app/app';
 
 import './index.css';
 

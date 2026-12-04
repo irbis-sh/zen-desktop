@@ -2,13 +2,13 @@
 
 - [Go](https://go.dev/dl/) (see the required version in the [go.mod](../../go.mod) file).
 - [Node.js + npm](https://nodejs.org/en/download/) (check the required version in the [frontend/package.json](/frontend/package.json) file).
-- [Wails](https://wails.io/docs/gettingstarted/installation).
+- [Wails v3](https://v3.wails.io).
   - We intentionally use one minor version behind latest for stability. It's recommended to install the matching version to avoid compatibility issues:
   ```bash
-  # run from project root
-  go install "github.com/wailsapp/wails/v2/cmd/wails@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v2)"
+  # run from project root; on Linux, add -tags gtk3
+  go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
   ```
 
-  - After installation, run `wails doctor` to ensure you have the required dependencies.
-- [Task](https://taskfile.dev/installation/) (optional, but recommended for quick access to common commands).
+  - After installation, run `wails3 doctor` to ensure you have the required dependencies.
+- [Task](https://taskfile.dev/installation/). Development mode and builds run through it.
 - [golangci-lint](https://golangci-lint.run/welcome/install/).

@@ -35,29 +35,12 @@ const (
 	UpdatePolicyDisabled  UpdatePolicyType = "disabled"
 )
 
-var UpdatePolicyEnum = []struct {
-	Value  UpdatePolicyType
-	TSName string
-}{
-	{UpdatePolicyAutomatic, "AUTOMATIC"},
-	{UpdatePolicyPrompt, "PROMPT"},
-	{UpdatePolicyDisabled, "DISABLED"},
-}
-
 type RoutingMode string
 
 const (
 	RoutingModeBlocklist RoutingMode = "blocklist"
 	RoutingModeAllowlist RoutingMode = "allowlist"
 )
-
-var RoutingModeEnum = []struct {
-	Value  RoutingMode
-	TSName string
-}{
-	{RoutingModeBlocklist, "BLOCKLIST"},
-	{RoutingModeAllowlist, "ALLOWLIST"},
-}
 
 type RoutingConfig struct {
 	Mode     RoutingMode `json:"mode"`
@@ -73,14 +56,6 @@ const (
 	// KeyStorageHardware keeps the key in the Secure Enclave (macOS) or the TPM (Windows).
 	KeyStorageHardware KeyStorageType = "hardware"
 )
-
-var KeyStorageEnum = []struct {
-	Value  KeyStorageType
-	TSName string
-}{
-	{KeyStorageDisk, "DISK"},
-	{KeyStorageHardware, "HARDWARE"},
-}
 
 type FilterListType string
 
@@ -149,7 +124,7 @@ type DebugData struct {
 	Architecture          string         `json:"architecture"`
 	Version               string         `json:"version"`
 	KeyStorage            KeyStorageType `json:"keyStorage"`
-	// DNSServer is "unknown" for a value that isn't in DNSServerEnum. Debug data goes into
+	// DNSServer is "unknown" for an unrecognized server. Debug data goes into
 	// public issues, and a hand-edited config can hold a URL with an account ID there.
 	// For the same reason, the custom URL and the system domains are left out.
 	DNSServer string `json:"dnsServer"`
@@ -485,10 +460,12 @@ func (c *Config) GetCAInstalled() bool {
 	return c.Certmanager.CAInstalled
 }
 
-// SetCAInstalled sets whether the CA is installed.
-func (c *Config) SetCAInstalled(caInstalled bool) {
-	_ = c.update(func() error {
-		c.Certmanager.CAInstalled = caInstalled
+// CAStatus supplies the certificate store with the CA state and its setter.
+type CAStatus struct{ *Config }
+
+func (s CAStatus) SetCAInstalled(caInstalled bool) {
+	_ = s.update(func() error {
+		s.Certmanager.CAInstalled = caInstalled
 		return nil
 	})
 }
@@ -503,7 +480,7 @@ func (c *Config) GetKeyStorage() KeyStorageType {
 
 // SetKeyStorage records where the CA's private key is stored. It must only be called while no CA
 // is installed, which App.SetCAKeyStorage ensures.
-func (c *Config) SetKeyStorage(storage KeyStorageType) error {
+func SetKeyStorage(c *Config, storage KeyStorageType) error {
 	return c.update(func() error {
 		c.Certmanager.KeyStorage = storage
 		return nil

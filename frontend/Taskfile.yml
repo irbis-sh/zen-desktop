@@ -21,9 +21,20 @@ tasks:
     dir: frontend
     cmd: npm run fmt:fix
 
+  build:
+    dir: frontend
+    deps: [install]
+    cmd: npm run build
+
+  dev:
+    dir: frontend
+    cmd: npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+
   install:
     desc: Installs the complete set of dependencies.
     dir: frontend
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
     cmd: npm ci
 
   extract-translations:

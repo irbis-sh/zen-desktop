@@ -1,9 +1,7 @@
 name: Nix
 
-# nix/package.nix pins hashes of the Go and npm dependencies, which go stale on
-# every dependency update and break `nix profile install` for users. Building
-# the flake on the changes that can invalidate them catches that before merge;
-# the hash mismatch error prints the new hash to paste in.
+# Build on changes that can invalidate the Go dependency hash in nix/package.nix.
+# The hash mismatch error prints the new hash to paste in.
 on:
   push:
     branches:
@@ -13,6 +11,8 @@ on:
       - go.sum
       - frontend/package.json
       - frontend/package-lock.json
+      - build/version.txt
+      - frontend/bindings/**
       - flake.nix
       - flake.lock
       - nix/**
@@ -23,6 +23,8 @@ on:
       - go.sum
       - frontend/package.json
       - frontend/package-lock.json
+      - build/version.txt
+      - frontend/bindings/**
       - flake.nix
       - flake.lock
       - nix/**

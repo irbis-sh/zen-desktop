@@ -33,7 +33,7 @@ main() {
   # The build packages mirror the deps task in tasks/build/Taskfile-linux.yml.
   # libnss3-tools provides certutil, which Zen needs to add its CA to Firefox.
   sudo apt-get install --yes --quiet ubuntu-desktop-minimal firefox libnss3-tools \
-    gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libxapp-dev
+    gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev
   # Its first-login wizard would cover the desktop.
   sudo apt-get purge --yes --quiet gnome-initial-setup
 
@@ -79,9 +79,9 @@ EOF
   curl -fsSL "$node_dist/$node_archive" | sudo tar -C /usr/local/node -xJ --strip-components 1
   sudo ln -sf /usr/local/node/bin/node /usr/local/node/bin/npm /usr/local/node/bin/npx /usr/local/bin/
 
-  go install "github.com/wailsapp/wails/v2/cmd/wails@$wails_version"
+  go install -tags gtk3 "github.com/wailsapp/wails/v3/cmd/wails3@$wails_version"
   go install github.com/go-task/task/v3/cmd/task@latest
-  sudo ln -sf ~/go/bin/wails ~/go/bin/task /usr/local/bin/
+  sudo ln -sf ~/go/bin/wails3 ~/go/bin/task /usr/local/bin/
 
   # The seed disk is only attached for this first boot. Without it cloud-init
   # would search for a configuration source on every later boot.

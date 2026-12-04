@@ -14,4 +14,4 @@ This document describes the file structure of the project.
 - `main.go`: The main entry point of the application.
 - `golangci.yml`: Configuration file for [golangci-lint](https://golangci-lint.run).
 - `Taskfile.yml`: Main [Taskfile](https://taskfile.dev) for common development tasks.
-- `wails.json`: [Wails](https://wails.io) configuration file.
+- `build/config.yml`: [Wails](https://v3.wails.io) development mode configuration.

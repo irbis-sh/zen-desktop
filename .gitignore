@@ -1,8 +1,10 @@
 build/bin
+.task/
+/zen_windows_*.syso
+/build/windows/installer/MicrosoftEdgeWebview2Setup.exe
 build/windows/installer/wails_tools.nsh
 node_modules
 frontend/dist
-frontend/package.json.md5
 .DS_Store
 *.dmg
 *.app

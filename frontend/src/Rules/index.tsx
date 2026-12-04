@@ -1,12 +1,12 @@
 import { Button, TextArea, Tooltip } from '@blueprintjs/core';
+import { Browser } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebouncedCallback } from 'use-debounce';
 
 import './index.css';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetRules, SetRules } from 'wails/go/config/Config';
-import { BrowserOpenURL } from 'wails/runtime/runtime';
+import { GetRules, SetRules } from 'wails/config/config';
 
 const HELP_URL = 'https://docs.irbis.sh/docs/zen/reference/filter-list-synax/';
 
@@ -41,7 +41,7 @@ export function Rules() {
   return (
     <div className="rules">
       <div>
-        <Button variant="outlined" icon="help" className="rules__help-button" onClick={() => BrowserOpenURL(HELP_URL)}>
+        <Button variant="outlined" icon="help" className="rules__help-button" onClick={() => Browser.OpenURL(HELP_URL)}>
           {t('rules.help')}
         </Button>
       </div>

@@ -1,0 +1,23 @@
+version: '3'
+
+dev_mode:
+  root_path: .
+  log_level: warn
+  debounce: 1000
+  ignore:
+    dir: [.git, .worktrees, build, node_modules, frontend]
+    file: ['*_test.go']
+    watched_extension: ['*.go']
+    git_ignore: true
+  executes:
+    - cmd: task bindings build:dev LIVE=true
+      type: blocking
+    - cmd: task frontend:dev
+      type: background
+      readiness:
+        http: http://127.0.0.1:5173/
+        timeout: 60s
+        interval: 200ms
+    - cmd: task dev:run
+      type: primary
+      exit_policy: shutdown
