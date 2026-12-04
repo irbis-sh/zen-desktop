@@ -176,13 +176,17 @@ export function jsonPruneXHRResponse(
 
         // Executing this from within setTimeout to accommodate clients that set event handlers after calling send.
         setTimeout(() => {
-          for (const type of ['readystatechange', 'load', 'loadend']) {
-            // A handler may have opened the object again, which drops this request.
-            if (thisArg[substitute] !== subsReq) {
-              return;
-            }
-            thisArg.dispatchEvent(new Event(type));
+          if (thisArg[substitute] !== subsReq) {
+            return;
           }
+          thisArg.dispatchEvent(new Event('readystatechange'));
+          // Like browsers, skip load and loadend if a readystatechange handler opened the object again, which drops
+          // this request. Once load fires, loadend follows.
+          if (thisArg[substitute] !== subsReq) {
+            return;
+          }
+          thisArg.dispatchEvent(new Event('load'));
+          thisArg.dispatchEvent(new Event('loadend'));
         }, 1);
       });
 

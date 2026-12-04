@@ -430,6 +430,34 @@ describe('json-prune-xhr-response', () => {
     }, 50);
   });
 
+  test('fires loadend for a request the page opened again in its load handler', (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    let loads = 0;
+    xhr.addEventListener('load', () => {
+      loads++;
+      if (loads === 1) {
+        xhr.open('GET', 'test');
+        xhr.send();
+      }
+    });
+    let loadends = 0;
+    xhr.addEventListener('loadend', () => {
+      loadends++;
+    });
+    xhr.open('GET', 'test');
+    xhr.send();
+
+    setTimeout(() => {
+      expect(loads).toBe(2);
+      expect(loadends).toBe(2);
+      done();
+    }, 50);
+  });
+
   test('leaves a reused request object alone if the next request does not match', (done) => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
