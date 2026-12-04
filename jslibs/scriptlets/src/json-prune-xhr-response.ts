@@ -100,16 +100,20 @@ export function jsonPruneXHRResponse(
       // Create a substitute request to capture the response.
       const subsReq = new XMLHttpRequest();
       subsReq.addEventListener('readystatechange', async () => {
-        if (subsReq.readyState !== XMLHttpRequest.DONE) {
+        // A dropped request that was still in flight gets here too, as abort() completes it with an empty response.
+        if (subsReq.readyState !== XMLHttpRequest.DONE || thisArg[substitute] !== subsReq) {
           return;
         }
 
+        // Read once: for JSON, Chromium parses the body again on every read, so a second read would return an
+        // unpruned copy.
+        const response = subsReq.response;
         const newProps: PropertyDescriptorMap & ThisType<typeof thisArg> = {
           readyState: { value: subsReq.readyState, writable: false },
           responseURL: { value: subsReq.responseURL, writable: false },
           status: { value: subsReq.status, writable: false },
           statusText: { value: subsReq.statusText, writable: false },
-          response: { value: subsReq.response, writable: false },
+          response: { value: response, writable: false },
         };
         try {
           // responseXML might throw when accessed:
@@ -136,7 +140,7 @@ export function jsonPruneXHRResponse(
             newProps.responseText = { value: stringified, writable: false };
           } else if (subsReq.responseType === 'arraybuffer') {
             // Assume UTF-8. JSON.parse will throw an error if our assumption is incorrect.
-            const decoded = new TextDecoder().decode(subsReq.response);
+            const decoded = new TextDecoder().decode(response);
             const obj = JSON.parse(decoded);
             prune(obj);
             const reencoded = new TextEncoder().encode(JSON.stringify(obj)).buffer;
@@ -144,17 +148,15 @@ export function jsonPruneXHRResponse(
             newProps.response = { value: reencoded, writable: false };
           } else if (subsReq.responseType === 'blob') {
             // Assume UTF-8.
-            const decoded = await subsReq.response.text();
+            const decoded = await response.text();
             const obj = JSON.parse(decoded);
             prune(obj);
-            const reencoded = new Blob([JSON.stringify(obj)], { type: subsReq.response.type });
+            const reencoded = new Blob([JSON.stringify(obj)], { type: response.type });
 
             newProps.response = { value: reencoded, writable: false };
           } else if (subsReq.responseType === 'json') {
-            // Read once: Chromium parses the body again on every read, so a second read would return an unpruned copy.
-            const obj = subsReq.response;
-            prune(obj);
-            newProps.response = { value: obj, writable: false };
+            // Prunes in place the object that newProps.response already holds.
+            prune(response);
           } else {
             throw new Error(`Unsupported type: ${subsReq.responseType}`);
           }
@@ -172,14 +174,15 @@ export function jsonPruneXHRResponse(
         }
         Object.defineProperties(thisArg, newProps);
 
+        // Executing this from within setTimeout to accommodate clients that set event handlers after calling send.
         setTimeout(() => {
-          if (thisArg[substitute] !== subsReq) {
-            return;
+          for (const type of ['readystatechange', 'load', 'loadend']) {
+            // A handler may have opened the object again, which drops this request.
+            if (thisArg[substitute] !== subsReq) {
+              return;
+            }
+            thisArg.dispatchEvent(new Event(type));
           }
-          // Executing this from within setTimeout to accommodate clients that set event handlers after calling send.
-          thisArg.dispatchEvent(new Event('readystatechange'));
-          thisArg.dispatchEvent(new Event('load'));
-          thisArg.dispatchEvent(new Event('loadend'));
         }, 1);
       });
 

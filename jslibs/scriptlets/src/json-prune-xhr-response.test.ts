@@ -389,6 +389,34 @@ describe('json-prune-xhr-response', () => {
     xhr.send();
   });
 
+  test("doesn't fire load for a request the page opened again in its readystatechange handler", (done) => {
+    setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
+
+    jsonPruneXHRResponse('b');
+
+    const xhr = new XMLHttpRequest();
+    let reopened = false;
+    xhr.addEventListener('readystatechange', () => {
+      if (xhr.readyState !== XMLHttpRequest.DONE || reopened) {
+        return;
+      }
+      reopened = true;
+      xhr.open('GET', 'test');
+      xhr.send();
+    });
+    const loads: string[] = [];
+    xhr.addEventListener('load', () => {
+      loads.push(xhr.responseText);
+    });
+    xhr.open('GET', 'test');
+    xhr.send();
+
+    setTimeout(() => {
+      expect(loads).toEqual([JSON.stringify({ a: 123 })]);
+      done();
+    }, 50);
+  });
+
   test('leaves a reused request object alone if the next request does not match', (done) => {
     setupFakeServer(JSON.stringify({ a: 123, b: 123 }));
 
