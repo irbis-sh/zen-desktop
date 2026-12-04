@@ -236,8 +236,8 @@ bool zenConfigureMenuBar(uintptr_t handle, const char *name, const void *icon, s
         [notifications addObserver:actions selector:@selector(windowMenuDidBeginTracking:)
                               name:NSMenuDidBeginTrackingNotification object:windowMenu];
         // Wails can show the window in response to a second launch before DOM ready.
-        if ((startHidden && !window.visible && !window.miniaturized) ||
-            (NSApp.hidden && zenMenuBarShouldHideOnClose(handle))) {
+        if (((startHidden && !window.visible && !window.miniaturized) || NSApp.hidden) &&
+            zenMenuBarShouldHideOnClose(handle)) {
             [actions hideToMenuBar:nil];
         }
         configured = true;
