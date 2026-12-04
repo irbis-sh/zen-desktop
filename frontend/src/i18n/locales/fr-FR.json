@@ -172,6 +172,12 @@
     "help": "Aide",
     "placeholder": "Ajoutez vos règles personnalisées ici..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Masque l’icône du Dock à la fermeture de la fenêtre. Zen continue de fonctionner.",
+    "label": "Masquer dans la barre des menus à la fermeture",
+    "loadError": "Impossible de lire le réglage de la barre des menus : {{error}}",
+    "saveError": "Impossible de modifier le réglage de la barre des menus : {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "Notes de version",

@@ -10,6 +10,12 @@
     "filterList": "Szűrőlista:",
     "allow": "Engedélyezés"
   },
+  "menuBar": {
+    "close": "Ablak bezárása",
+    "hide": "Elrejtés a menüsávra",
+    "open": "A Zen megnyitása",
+    "quit": "Kilépés a Zenből"
+  },
   "errorPage": {
     "technicalDetails": "Technikai részletek",
     "retry": "Újra",

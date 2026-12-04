@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed logo.ico
@@ -53,6 +55,15 @@ func (m *Manager) Init(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+func (m *Manager) ConfigureMenuBar(bool, func() bool) error {
+	return nil
+}
+
+func (m *Manager) ShowWindow(ctx context.Context) {
+	runtime.WindowUnmaximise(ctx)
+	runtime.Show(ctx)
 }
 
 // Quit needs to be called on application quit.

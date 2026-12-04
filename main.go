@@ -45,7 +45,7 @@ func main() {
 		log.Fatalf("failed to load config: %v", err)
 	}
 
-	app, err := app.NewApp(constants.AppName, appConfig, *startOnDomReady)
+	app, err := app.NewApp(constants.AppName, appConfig, *startOnDomReady, *startHidden)
 	if err != nil {
 		log.Fatalf("failed to create app: %v", err)
 	}
@@ -71,6 +71,7 @@ func main() {
 			Assets: assets,
 		},
 		OnStartup:     app.Startup,
+		OnDomReady:    app.OnDOMReady,
 		OnBeforeClose: app.BeforeClose,
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId:               constants.InstanceID,

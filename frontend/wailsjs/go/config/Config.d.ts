@@ -18,6 +18,8 @@ export function GetFilterListsByLocales(arg1:Array<string>):Promise<Array<config
 
 export function GetFirstLaunch():Promise<boolean>;
 
+export function GetHideToMenuBarOnClose():Promise<boolean>;
+
 export function GetIgnoredHosts():Promise<Array<string>>;
 
 export function GetKeyStorage():Promise<config.KeyStorageType>;
@@ -49,6 +51,8 @@ export function SetDNSCustomURL(arg1:string):Promise<void>;
 export function SetDNSServer(arg1:config.DNSServer):Promise<void>;
 
 export function SetDNSSystemDomains(arg1:Array<string>):Promise<void>;
+
+export function SetHideToMenuBarOnClose(arg1:boolean):Promise<void>;
 
 export function SetIgnoredHosts(arg1:Array<string>):Promise<void>;
 

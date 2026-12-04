@@ -10,6 +10,12 @@
     "filterList": "过滤列表：",
     "allow": "允许"
   },
+  "menuBar": {
+    "close": "关闭窗口",
+    "hide": "隐藏到菜单栏",
+    "open": "打开 Zen",
+    "quit": "退出 Zen"
+  },
   "errorPage": {
     "technicalDetails": "技术详情",
     "retry": "重试",
