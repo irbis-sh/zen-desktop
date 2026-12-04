@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 func TestDialSendsDottedNamesToResolver(t *testing.T) {
@@ -165,22 +167,12 @@ func TestUpstreamPathsUseResolver(t *testing.T) {
 		sni   string
 	)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !isWS(r) {
-			io.WriteString(w, "ok")
-			return
-		}
-		if r.TLS != nil {
+		if isWS(r) && r.TLS != nil {
 			sniMu.Lock()
 			sni = r.TLS.ServerName
 			sniMu.Unlock()
 		}
-		conn, brw, err := http.NewResponseController(w).Hijack()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
-		io.Copy(conn, brw)
+		answerOrEcho(w, r)
 	})
 	plainSrv := httptest.NewServer(handler)
 	t.Cleanup(plainSrv.Close)
@@ -263,6 +255,66 @@ func TestUpstreamPathsUseResolver(t *testing.T) {
 		if sni != tlsHost {
 			t.Errorf("upstream saw server name %q, want %q", sni, tlsHost)
 		}
+	})
+}
+
+// TestUnfilteredPathsUseOSResolver sends each kind of upstream connection for traffic
+// Zen doesn't filter to a name that only the OS resolver knows. A fake stands in for
+// the OS resolver, so the test doesn't depend on the machine's DNS. A path that dials
+// through p.dial asks the resolver chosen for Zen, which knows no names, and fails.
+func TestUnfilteredPathsUseOSResolver(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(answerOrEcho))
+	t.Cleanup(upstream.Close)
+	_, port, _ := net.SplitHostPort(upstream.Listener.Addr().String())
+	target := net.JoinHostPort("upstream.example", port)
+
+	p := newTestProxy(t, (&fakeDNS{rcode: dnsmessage.RCodeNameError}).resolver())
+	// dnsDialer is a copy made in NewProxy, so this reaches only netDialer.
+	p.netDialer.Resolver = (&fakeDNS{}).resolver()
+	p.route = func(string) routing.Route { return routing.Tunnel }
+	proxyAddr := serveTestProxy(t, p)
+
+	if _, err := p.dial(t.Context(), "tcp", target); err == nil {
+		t.Fatal("p.dial succeeded, want the resolver chosen for Zen to fail it")
+	}
+
+	t.Run("plain request", func(t *testing.T) {
+		t.Parallel()
+
+		resp, err := proxyClient(t, proxyAddr).Get("http://" + target + "/")
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+	})
+
+	t.Run("tunnel", func(t *testing.T) {
+		t.Parallel()
+
+		// tunnel answers 200 only once it has connected.
+		_, _, resp := connectThrough(t, proxyAddr, target)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+		}
+	})
+
+	t.Run("plain websocket", func(t *testing.T) {
+		t.Parallel()
+
+		conn, err := net.DialTimeout("tcp", proxyAddr, backstopTimeout)
+		if err != nil {
+			t.Fatalf("dial proxy: %v", err)
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
+			t.Fatalf("set deadline: %v", err)
+		}
+		websocketEcho(t, conn, "http://"+target+"/", true)
 	})
 }
 
@@ -363,4 +415,20 @@ func (d *fakeDNS) serve(conn net.Conn) {
 	length = [2]byte{}
 	binary.BigEndian.PutUint16(length[:], uint16(len(packed))) // #nosec G115 -- an answer with one record is far below 64 KiB
 	conn.Write(append(length[:], packed...))
+}
+
+// answerOrEcho answers a plain request with "ok", and completes a WebSocket upgrade
+// and then echoes what the client sends.
+func answerOrEcho(w http.ResponseWriter, r *http.Request) {
+	if !isWS(r) {
+		io.WriteString(w, "ok")
+		return
+	}
+	conn, brw, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+	io.Copy(conn, brw)
 }

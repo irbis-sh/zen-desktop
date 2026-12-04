@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "Thêm ứng dụng",
-    "allowlistMode": "Chỉ bật proxy cho ứng dụng được chọn",
-    "blocklistMode": "Bật proxy cho mọi ứng dụng trừ các ứng dụng được chọn",
-    "description": "Chọn các ứng dụng sử dụng proxy của Zen.",
-    "emptyAllowlistWarning": "Chưa chọn ứng dụng nào. Toàn bộ lưu lượng sẽ bỏ qua Zen.",
+    "allowlistMode": "Chỉ lọc ứng dụng được chọn",
+    "blocklistMode": "Lọc mọi ứng dụng trừ các ứng dụng được chọn",
+    "description": "Chọn các ứng dụng mà Zen sẽ lọc.",
+    "emptyAllowlistWarning": "Chưa chọn ứng dụng nào. Zen sẽ không lọc lưu lượng nào.",
     "label": "Định tuyến ứng dụng",
     "removeApp": "Xóa ứng dụng",
     "saveError": "Không thể lưu cài đặt định tuyến ứng dụng: {{error}}",
@@ -166,7 +166,8 @@
     "request": "Yêu cầu",
     "rule": "Quy tắc",
     "rules": "Quy tắc",
-    "url": "URL"
+    "url": "URL",
+    "via": "Thông qua"
   },
   "rules": {
     "help": "Trợ giúp",

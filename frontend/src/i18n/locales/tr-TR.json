@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "Uygulama ekle",
-    "allowlistMode": "Yalnızca seçili uygulamaları proxy üzerinden yönlendir",
-    "blocklistMode": "Seçilinler hariç tüm uygulamaları proxy üzerinden yönlendir",
-    "description": "Zen'in proxy'sini hangi uygulamaların kullanacağını seçin.",
-    "emptyAllowlistWarning": "Hiç uygulama seçilmedi. Tüm trafik Zen'i atlayacak.",
+    "allowlistMode": "Yalnızca seçili uygulamaları filtrele",
+    "blocklistMode": "Seçilenler hariç tüm uygulamaları filtrele",
+    "description": "Zen'in hangi uygulamaları filtreleyeceğini seçin.",
+    "emptyAllowlistWarning": "Hiç uygulama seçilmedi. Zen hiçbir trafiği filtrelemeyecek.",
     "label": "Uygulama yönlendirme",
     "removeApp": "Uygulamayı kaldır",
     "saveError": "Uygulama yönlendirme ayarları kaydedilemedi: {{error}}",
@@ -166,7 +166,8 @@
     "request": "İstek",
     "rule": "Kural",
     "rules": "Kurallar",
-    "url": "URL"
+    "url": "URL",
+    "via": "Aracı"
   },
   "rules": {
     "help": "Yardım",

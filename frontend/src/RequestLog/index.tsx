@@ -14,6 +14,9 @@ interface Process {
   id: number;
   name: string;
   diskPath: string;
+  // The system service that made the request on the process's behalf, such as
+  // WebKit's networking process on macOS.
+  via?: Process;
 }
 
 enum FilterActionKind {
@@ -176,6 +179,14 @@ function RequestLogCard({ log }: { log: FilterAction }) {
                 <div className="request-log__card__details__field request-log__card__details__field--text">
                   <div className="request-log__card__details__label">{t('requestLog.processPath')}:</div>
                   <div className="request-log__card__details__value">{log.process.diskPath}</div>
+                </div>
+              )}
+              {log.process.via && (
+                <div className="request-log__card__details__field request-log__card__details__field--text">
+                  <div className="request-log__card__details__label">{t('requestLog.via')}:</div>
+                  <div className="request-log__card__details__value">
+                    {log.process.via.name} (PID {log.process.via.id})
+                  </div>
                 </div>
               )}
             </div>

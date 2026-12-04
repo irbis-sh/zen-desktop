@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "Add app",
-    "allowlistMode": "Proxy only selected apps",
-    "blocklistMode": "Proxy all apps except selected",
-    "description": "Choose which apps should use Zen's proxy.",
-    "emptyAllowlistWarning": "No apps are selected. All traffic will bypass Zen.",
+    "allowlistMode": "Filter only selected apps",
+    "blocklistMode": "Filter all apps except selected",
+    "description": "Choose which apps Zen filters.",
+    "emptyAllowlistWarning": "No apps are selected. Zen will not filter any traffic.",
     "label": "App routing",
     "removeApp": "Remove app",
     "saveError": "Failed to save app routing settings: {{error}}",
@@ -166,7 +166,8 @@
     "request": "Request",
     "rule": "Rule",
     "rules": "Rules",
-    "url": "URL"
+    "url": "URL",
+    "via": "Via"
   },
   "rules": {
     "help": "Help",

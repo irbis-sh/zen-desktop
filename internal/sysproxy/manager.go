@@ -20,11 +20,14 @@ import (
 	"time"
 
 	"github.com/irbis-sh/zen-desktop/internal/process"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 var ErrUnsupportedDesktopEnvironment = errors.New("system proxy configuration is currently only supported on GNOME and KDE")
 
-type ShouldProxyFunc func(processPath string) bool
+// RouteFunc returns the route for traffic from processPath, which is empty for
+// a process Zen couldn't identify.
+type RouteFunc func(processPath string) routing.Route
 
 type Manager struct {
 	pacPort  int
@@ -57,14 +60,14 @@ func (m *Manager) SetPACPort(pacPort int) {
 }
 
 // Set configures the system proxy to use the proxy server listening on the given port.
-func (m *Manager) Set(proxyPort int, userConfiguredExcludedHosts []string, shouldProxy ShouldProxyFunc) error {
-	if shouldProxy == nil {
-		return fmt.Errorf("shouldProxy is nil")
+func (m *Manager) Set(proxyPort int, userConfiguredExcludedHosts []string, route RouteFunc) error {
+	if route == nil {
+		return fmt.Errorf("route is nil")
 	}
 
 	pac := renderPac(proxyPort, userConfiguredExcludedHosts)
 
-	actualPort, err := m.makeServer(pac, shouldProxy)
+	actualPort, err := m.makeServer(pac, route)
 	if err != nil {
 		return fmt.Errorf("make server: %v", err)
 	}
@@ -129,12 +132,12 @@ func (m *Manager) closeServer() error {
 
 // makeServer starts an HTTP server that serves the PAC file.
 // It returns the actual port the server is listening on, which may be different from the requested port if the latter is 0.
-func (m *Manager) makeServer(pac []byte, shouldProxy ShouldProxyFunc) (int, error) {
+func (m *Manager) makeServer(pac []byte, route RouteFunc) (int, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/proxy.pac", func(w http.ResponseWriter, r *http.Request) {
 		responsePAC := pac
-		if !shouldProxy(processPathForRequest(r)) {
-			responsePAC = transparentPAC
+		if route(processPathForRequest(r)) == routing.Direct {
+			responsePAC = directPAC
 		}
 
 		w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")

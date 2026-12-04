@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "Aggiungi app",
-    "allowlistMode": "Usa il proxy solo per le app selezionate",
-    "blocklistMode": "Usa il proxy per tutte le app tranne quelle selezionate",
-    "description": "Scegli quali app devono usare il proxy di Zen.",
-    "emptyAllowlistWarning": "Nessuna app selezionata. Tutto il traffico bypasserà Zen.",
+    "allowlistMode": "Filtra solo le app selezionate",
+    "blocklistMode": "Filtra tutte le app tranne quelle selezionate",
+    "description": "Scegli quali app deve filtrare Zen.",
+    "emptyAllowlistWarning": "Nessuna app selezionata. Zen non filtrerà alcun traffico.",
     "label": "Instradamento delle app",
     "removeApp": "Rimuovi app",
     "saveError": "Impossibile salvare le impostazioni di instradamento delle app: {{error}}",
@@ -166,7 +166,8 @@
     "request": "Richiesta",
     "rule": "Regola",
     "rules": "Regole",
-    "url": "URL"
+    "url": "URL",
+    "via": "Tramite"
   },
   "rules": {
     "help": "Aiuto",

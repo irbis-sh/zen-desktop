@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "App hinzufügen",
-    "allowlistMode": "Nur ausgewählte Apps über den Proxy leiten",
-    "blocklistMode": "Alle Apps außer ausgewählten über den Proxy leiten",
-    "description": "Wählen Sie aus, welche Apps den Proxy von Zen verwenden sollen.",
-    "emptyAllowlistWarning": "Es sind keine Apps ausgewählt. Der gesamte Datenverkehr umgeht Zen.",
+    "allowlistMode": "Nur ausgewählte Apps filtern",
+    "blocklistMode": "Alle Apps außer ausgewählten filtern",
+    "description": "Wählen Sie aus, welche Apps Zen filtern soll.",
+    "emptyAllowlistWarning": "Es sind keine Apps ausgewählt. Zen filtert keinen Datenverkehr.",
     "label": "App-Routing",
     "removeApp": "App entfernen",
     "saveError": "App-Routing-Einstellungen konnten nicht gespeichert werden: {{error}}",
@@ -166,7 +166,8 @@
     "request": "Anfrage",
     "rule": "Regel",
     "rules": "Regeln",
-    "url": "URL"
+    "url": "URL",
+    "via": "Via"
   },
   "rules": {
     "help": "Hilfe",

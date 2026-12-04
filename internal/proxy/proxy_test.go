@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/irbis-sh/zen-desktop/internal/process"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 // TestNetDialerIsBounded pins the property every outbound path leans on: the shared
@@ -364,21 +365,20 @@ func TestLocalEndpointTLSFailureDoesNotDisableMITM(t *testing.T) {
 	}
 }
 
-// TestLocalEndpointWinsOverShouldProxyExclusion guards the remaining check ordering
-// in proxyConnect and proxyHTTP: a routing policy that excludes the requesting
-// process tunnels every other host, and a tunnel would dial the endpoint's
-// hostname for real. The consulted flag keeps the test honest - shouldProxy is
-// only reached when the requesting process is identified, so if process lookup
-// ever breaks under test, this fails loudly instead of passing vacuously.
-func TestLocalEndpointWinsOverShouldProxyExclusion(t *testing.T) {
+// TestLocalEndpointWinsOverTunnelRoute guards the remaining check ordering in
+// proxyConnect and proxyHTTP: a process routed past the filter has every other
+// host tunnelled, and a tunnel would dial the endpoint's hostname for real. The
+// consulted flag keeps the test honest: if the proxy ever stops consulting the
+// route, this fails instead of passing vacuously.
+func TestLocalEndpointWinsOverTunnelRoute(t *testing.T) {
 	t.Parallel()
 
 	var consulted atomic.Bool
-	excludeEverything := func(string) bool {
+	tunnelEverything := func(string) routing.Route {
 		consulted.Store(true)
-		return false
+		return routing.Tunnel
 	}
-	_, addr := startLocalEndpointProxy(t, noopFilter{}, excludeEverything)
+	_, addr := startLocalEndpointProxy(t, noopFilter{}, tunnelEverything)
 
 	if body := localEndpointGet(t, addr, localTestHost+":443"); body != localEndpointBody {
 		t.Fatalf("CONNECT body = %q, want %q", body, localEndpointBody)
@@ -389,7 +389,7 @@ func TestLocalEndpointWinsOverShouldProxyExclusion(t *testing.T) {
 	}
 
 	if !consulted.Load() {
-		t.Fatal("shouldProxy was never consulted: process lookup did not identify the test process, so the exclusion ordering went unexercised")
+		t.Fatal("route was never consulted, so the check ordering went unexercised")
 	}
 }
 
@@ -435,6 +435,58 @@ func TestFilterResponseSentAsIsOverPlainHTTP(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusForbidden || string(body) != blockedBody {
 		t.Fatalf("status = %d, body = %q, want %d, %q", resp.StatusCode, body, http.StatusForbidden, blockedBody)
+	}
+}
+
+// TestUnknownProcessFollowsRoute checks that a request whose process can't be
+// identified still goes to the route function, as an empty path. Allowlist
+// mode relies on this to tunnel such requests rather than filter them. It also
+// checks that only Filter filters: Direct traffic that reaches the proxy anyway
+// is tunnelled.
+func TestUnknownProcessFollowsRoute(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "upstream")
+	}))
+	// Cleanup, not defer: the parallel subtests run after this function returns.
+	t.Cleanup(upstream.Close)
+
+	tests := []struct {
+		name       string
+		route      routing.Route
+		wantStatus int
+	}{
+		{name: "filter", route: routing.Filter, wantStatus: http.StatusForbidden},
+		{name: "tunnel", route: routing.Tunnel, wantStatus: http.StatusOK},
+		{name: "direct", route: routing.Direct, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newTestProxy(t, nil)
+			p.filter = blockEverythingFilter{}
+			var gotPaths []string
+			p.route = func(processPath string) routing.Route {
+				gotPaths = append(gotPaths, processPath)
+				return tt.route
+			}
+			defer p.Stop()
+
+			// A request built by httptest carries no local address, so process
+			// lookup fails.
+			rec := httptest.NewRecorder()
+			p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, upstream.URL, nil))
+
+			if len(gotPaths) != 1 || gotPaths[0] != "" {
+				t.Errorf("route called with %q, want one call with \"\"", gotPaths)
+			}
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
 	}
 }
 
@@ -610,13 +662,13 @@ const localEndpointBody = "served locally"
 
 // startLocalEndpointProxy starts a proxy configured to serve a handler on
 // localTestHost and returns it along with its address.
-func startLocalEndpointProxy(t *testing.T, f filter, shouldProxy ShouldProxyFunc) (*Proxy, string) {
+func startLocalEndpointProxy(t *testing.T, f filter, route RouteFunc) (*Proxy, string) {
 	t.Helper()
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, localEndpointBody)
 	})
-	p, err := NewProxy(f, selfSignedCertGenerator{}, 0, shouldProxy, localTestHost, handler, nil, nil)
+	p, err := NewProxy(f, selfSignedCertGenerator{}, 0, route, localTestHost, handler, nil, nil)
 	if err != nil {
 		t.Fatalf("create proxy: %v", err)
 	}

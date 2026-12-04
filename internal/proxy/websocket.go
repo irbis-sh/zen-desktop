@@ -43,10 +43,6 @@ func (p *Proxy) proxyWebsocketTLS(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
-func (p *Proxy) proxyWebsocket(w http.ResponseWriter, req *http.Request) {
-	hijackAndTunnelWebsocket(w, req, p.dial)
-}
-
 // hijackAndTunnelWebsocket takes over the client's connection, opens one to the upstream
 // with dial, and passes the handshake and then the frames between the two. It dials with
 // req's context. After the hijack, that context ends when the handler returns, which is

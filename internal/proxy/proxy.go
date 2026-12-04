@@ -18,6 +18,7 @@ import (
 
 	"github.com/irbis-sh/zen-desktop/internal/process"
 	"github.com/irbis-sh/zen-desktop/internal/redacted"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 const (
@@ -43,9 +44,10 @@ type filter interface {
 	HandleResponse(*http.Request, *http.Response, process.Info) error
 }
 
-// ShouldProxyFunc should report whether requests from processPath should be handled by the proxy.
-// Returning false makes the proxy tunnel/forward traffic without filtering or MITM.
-type ShouldProxyFunc func(processPath string) bool
+// RouteFunc returns the route for requests from processPath, which is empty
+// for a process the proxy couldn't identify. The proxy filters requests routed
+// [routing.Filter] and forwards the rest unchanged, without MITM.
+type RouteFunc func(processPath string) routing.Route
 
 // Proxy is a forward HTTP/HTTPS proxy that can filter requests.
 type Proxy struct {
@@ -55,9 +57,10 @@ type Proxy struct {
 	server             *http.Server
 	requestTransport   *http.Transport
 	requestClient      *http.Client
-	netDialer          *net.Dialer // dial upstream only through p.dial, which picks the dialer
-	dnsDialer          *net.Dialer // nil without a resolver
-	shouldProxy        ShouldProxyFunc
+	unfilteredClient   *http.Client // like requestClient, but dials with netDialer
+	netDialer          *net.Dialer  // filtered traffic dials only through p.dial, which picks the dialer
+	dnsDialer          *net.Dialer  // nil without a resolver
+	route              RouteFunc
 	localHost          string
 	localHandler       http.Handler
 	transparentHosts   []string
@@ -74,8 +77,9 @@ type Proxy struct {
 //
 // resolver, when set, looks up the upstream hosts that contain a dot (see dial).
 // With resolver nil, the OS resolves every host. cnames, when set, returns an upstream
-// host's CNAME chain, which the filter then checks.
-func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy ShouldProxyFunc, localHost string, localHandler http.Handler, resolver *net.Resolver, cnames func(ctx context.Context, host string) []string) (*Proxy, error) {
+// host's CNAME chain, which the filter then checks. With route nil, every
+// request is filtered.
+func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteFunc, localHost string, localHandler http.Handler, resolver *net.Resolver, cnames func(ctx context.Context, host string) []string) (*Proxy, error) {
 	if filter == nil {
 		return nil, errors.New("filter is nil")
 	}
@@ -90,7 +94,7 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy 
 		filter:        filter,
 		certGenerator: certGenerator,
 		port:          port,
-		shouldProxy:   shouldProxy,
+		route:         route,
 		localHost:     localHost,
 		localHandler:  localHandler,
 		cnames:        cnames,
@@ -114,18 +118,30 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy 
 		MaxIdleConnsPerHost:   maxIdleConnsPerHost,
 		IdleConnTimeout:       idleConnTimeout,
 	}
-	p.requestClient = &http.Client{
+	p.requestClient = newRequestClient(p.requestTransport)
+	// Unfiltered traffic looks up hosts with the OS resolver, as the app would without
+	// Zen: the user left the app alone, so its lookups shouldn't go to the DNS server
+	// chosen for Zen, or be blocked by it. It gets a transport of its own, so that a
+	// connection opened through one resolver is never reused for traffic meant for the
+	// other.
+	unfilteredTransport := p.requestTransport.Clone()
+	unfilteredTransport.DialContext = p.netDialer.DialContext
+	p.unfilteredClient = newRequestClient(unfilteredTransport)
+
+	return p, nil
+}
+
+func newRequestClient(transport *http.Transport) *http.Client {
+	return &http.Client{
 		// Timeout is deliberately unset: it covers the response body read, which would make
 		// it exactly the total budget the timeouts above rule out. Ending a transfer is the
 		// client's call.
-		Transport: p.requestTransport,
+		Transport: transport,
 		// Let the client handle any redirects.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-
-	return p, nil
 }
 
 // Start starts the proxy on the given address.
@@ -163,6 +179,7 @@ func (p *Proxy) Stop() error {
 	// Left alone, those connections and their read and write goroutines outlive the proxy
 	// until idleConnTimeout.
 	p.requestClient.CloseIdleConnections()
+	p.unfilteredClient.CloseIdleConnections()
 
 	if err != nil {
 		return fmt.Errorf("shut down server: %v", err)
@@ -195,20 +212,17 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("error finding request process: %v", err)
 	}
 
-	shouldProxy := true
-	if p.shouldProxy != nil && processInfo.PID != 0 {
-		shouldProxy = p.shouldProxy(processInfo.ExecutablePath)
-	}
+	shouldFilter := p.route == nil || p.route(processInfo.ExecutablePath) == routing.Filter
 
 	if r.Method == http.MethodConnect {
-		p.proxyConnect(w, r, processInfo, shouldProxy)
+		p.proxyConnect(w, r, processInfo, shouldFilter)
 	} else {
-		p.proxyHTTP(w, r, processInfo, shouldProxy)
+		p.proxyHTTP(w, r, processInfo, shouldFilter)
 	}
 }
 
 // proxyHTTP proxies the HTTP request to the remote server.
-func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo process.Info, shouldProxy bool) {
+func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo process.Info, shouldFilter bool) {
 	if p.isLocalEndpoint(r.URL.Hostname()) {
 		// Nothing references the local endpoint over plain HTTP; served anyway
 		// so the host behaves the same on both schemes.
@@ -216,7 +230,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		return
 	}
 
-	if shouldProxy {
+	if shouldFilter {
 		if filterResp := p.filterRequest(r, processInfo); filterResp != nil {
 			writeResp(w, filterResp)
 			return
@@ -229,8 +243,13 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		r.Header.Set("User-Agent", "")
 	}
 
+	dial, client := p.dial, p.requestClient
+	if !shouldFilter {
+		dial, client = p.netDialer.DialContext, p.unfilteredClient
+	}
+
 	if isWS(r) {
-		p.proxyWebsocket(w, r)
+		hijackAndTunnelWebsocket(w, r, dial)
 		return
 	}
 
@@ -270,7 +289,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 	}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), trace))
 
-	resp, err := p.requestClient.Do(r) // #nosec G704 -- this is a proxy; forwarding requests is its purpose
+	resp, err := client.Do(r) // #nosec G704 -- this is a proxy; forwarding requests is its purpose
 	roundTripMutex.Lock()
 	roundTripDone = true
 	roundTripMutex.Unlock()
@@ -283,7 +302,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 
 	removeHopHeaders(resp.Header)
 
-	if shouldProxy {
+	if shouldFilter {
 		if err := p.filter.HandleResponse(r, resp, processInfo); err != nil {
 			log.Printf("error handling response by filter: %v", err)
 			writeFilterError(w, r, err)
@@ -296,7 +315,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 
 // proxyConnect proxies the initial CONNECT and subsequent data between the
 // client and the remote server.
-func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, processInfo process.Info, shouldProxy bool) {
+func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, processInfo process.Info, shouldFilter bool) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		log.Fatal("http server does not support hijacking")
@@ -322,15 +341,15 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	// restart.
 	isLocal := p.isLocalEndpoint(host)
 
-	if !isLocal && !shouldProxy {
-		p.tunnel(clientConn, connReq)
+	if !isLocal && !shouldFilter {
+		tunnel(clientConn, connReq, p.netDialer.DialContext)
 		return
 	}
 
 	if !isLocal && (!p.shouldMITM(host) || net.ParseIP(host) != nil) {
 		// TODO: implement upstream certificate sniffing
 		// https://docs.mitmproxy.org/stable/concepts-howmitmproxyworks/#complication-1-whats-the-remote-hostname
-		p.tunnel(clientConn, connReq)
+		tunnel(clientConn, connReq, p.dial)
 		return
 	}
 
@@ -553,9 +572,9 @@ func (p *Proxy) addTransparentHost(host string) {
 }
 
 // tunnel tunnels the connection between the client and the remote server
-// without inspecting the traffic.
-func (p *Proxy) tunnel(w net.Conn, r *http.Request) {
-	remoteConn, err := p.dial(r.Context(), "tcp", r.Host) // #nosec G704 -- this is a proxy; forwarding connections is its purpose
+// without inspecting the traffic, dialing the server with dial.
+func tunnel(w net.Conn, r *http.Request, dial func(ctx context.Context, network, addr string) (net.Conn, error)) {
+	remoteConn, err := dial(r.Context(), "tcp", r.Host) // #nosec G704 -- this is a proxy; forwarding connections is its purpose
 	if err != nil {
 		log.Printf("dialing remote(%s): %v", redacted.Redacted(r.Host), err)
 		w.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))

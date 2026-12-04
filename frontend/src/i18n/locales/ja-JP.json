@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "アプリを追加",
-    "allowlistMode": "選択したアプリのみをプロキシ",
-    "blocklistMode": "選択したアプリ以外はすべてプロキシ",
-    "description": "Zen のプロキシを使用するアプリを選択してください。",
-    "emptyAllowlistWarning": "アプリが選択されていません。すべての通信は Zen を経由しません。",
+    "allowlistMode": "選択したアプリのみをフィルタリング",
+    "blocklistMode": "選択したアプリ以外はすべてフィルタリング",
+    "description": "Zen がフィルタリングするアプリを選択してください。",
+    "emptyAllowlistWarning": "アプリが選択されていません。Zen はどの通信もフィルタリングしません。",
     "label": "アプリのルーティング",
     "removeApp": "アプリを削除",
     "saveError": "アプリのルーティング設定の保存に失敗しました: {{error}}",
@@ -166,7 +166,8 @@
     "request": "リクエスト",
     "rule": "ルール",
     "rules": "ルール",
-    "url": "URL"
+    "url": "URL",
+    "via": "経由"
   },
   "rules": {
     "help": "ヘルプ",
