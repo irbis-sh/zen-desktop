@@ -38,8 +38,7 @@ export function validateUntrustedStorageValue(value: string): string {
     return '$remove$';
   }
 
-  const int = parseInt(value);
-  if (!isNaN(int) && int >= 0 && int <= 32767) {
+  if (/^\d+$/.test(value) && parseInt(value, 10) <= 32767) {
     return value;
   }
 

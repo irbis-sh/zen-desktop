@@ -87,6 +87,21 @@ describe('json-prune', () => {
     expect(obj).toEqual({});
   });
 
+  test('prunes Response.json() result if the stack matches a synchronous caller', async () => {
+    jsonPrune('a', undefined, 'loadAds');
+
+    function loadAds() {
+      return new Response('{"a": 123}').json();
+    }
+    expect(await loadAds()).toEqual({});
+  });
+
+  test("doesn't prune Response.json() result if the stack doesn't match", async () => {
+    jsonPrune('a', undefined, 'loadAds');
+
+    expect(await new Response('{"a": 123}').json()).toEqual({ a: 123 });
+  });
+
   test('"null" gets parsed to null', () => {
     jsonPrune('test');
 

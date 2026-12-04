@@ -1,5 +1,7 @@
 import { createPrune } from './helpers/jsonPrune';
 import { createLogger } from './helpers/logger';
+import { matchStack } from './helpers/matchStack';
+import { parseRegexpFromString, parseRegexpLiteral } from './helpers/parseRegexp';
 import { matchFetchArgs, ParsedPropsToMatch, parsePropsToMatch } from './helpers/request';
 
 const logger = createLogger('json-prune-fetch-response');
@@ -20,7 +22,7 @@ export function jsonPruneFetchResponse(
     return;
   }
 
-  let parsedProps: ParsedPropsToMatch;
+  let parsedProps: ParsedPropsToMatch = {};
   if (typeof propsToMatch === 'string') {
     try {
       parsedProps = parsePropsToMatch(propsToMatch);
@@ -30,11 +32,13 @@ export function jsonPruneFetchResponse(
     }
   }
 
-  const prune = createPrune(propsToRemove, requiredProps, stack);
+  const prune = createPrune(propsToRemove, requiredProps);
+  // The stack is checked when the page calls fetch(). By the time the response arrives, the page's frames are gone.
+  const stackRe = typeof stack === 'string' ? parseRegexpLiteral(stack) || parseRegexpFromString(stack) : null;
 
   window.fetch = new Proxy(window.fetch, {
     apply: async (target, thisArg: any, args: Parameters<typeof fetch>) => {
-      if (parsedProps && !matchFetchArgs(parsedProps, args)) {
+      if (!matchFetchArgs(parsedProps, args) || (stackRe !== null && !matchStack(stackRe))) {
         return Reflect.apply(target, thisArg, args);
       }
 

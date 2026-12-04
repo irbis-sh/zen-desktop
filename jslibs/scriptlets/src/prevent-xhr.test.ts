@@ -31,6 +31,14 @@ describe('preventXHR', () => {
     jest.clearAllMocks();
   });
 
+  test('accepts an undefined URL', () => {
+    preventXHR('*');
+
+    const xhr = new XMLHttpRequest();
+    // @ts-ignore
+    expect(() => xhr.open('GET', undefined)).not.toThrow();
+  });
+
   test("prevents a request if called with '*'", () => {
     preventXHR('*');
 
