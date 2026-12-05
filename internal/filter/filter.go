@@ -20,6 +20,7 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/networkrules/rule"
 	"github.com/irbis-sh/zen-desktop/internal/process"
 	"github.com/irbis-sh/zen-desktop/internal/redacted"
+	"golang.org/x/net/publicsuffix"
 )
 
 // filterActionObserver observes filter events.
@@ -27,6 +28,9 @@ type filterActionObserver interface {
 	OnFilterBlock(method, url, referer string, rules []rule.Rule, processInfo process.Info)
 	OnFilterRedirect(method, url, to, referer string, rules []rule.Rule, processInfo process.Info)
 	OnFilterModify(method, url, referer string, rules []rule.Rule, processInfo process.Info)
+	// OnFilterBlockCNAME reports a block by a rule for cname, a CNAME target in the chain
+	// of url's host.
+	OnFilterBlockCNAME(method, url, cname, referer string, rules []rule.Rule, processInfo process.Info)
 }
 
 type filterListStore interface {
@@ -35,8 +39,9 @@ type filterListStore interface {
 
 type networkRules interface {
 	ParseRule(rule string, filterName *string) (isException bool, err error)
-	ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, redirectURL string)
+	ModifyReq(req *http.Request) (appliedRules []rule.Rule, shouldBlock bool, newURL string)
 	ModifyRes(req *http.Request, res *http.Response) ([]rule.Rule, error)
+	MatchCNAMEs(req *http.Request, names []string) (name string, r rule.Rule, ok bool)
 	CreateBlockResponse(req *http.Request) *http.Response
 	CreateRedirectResponse(req *http.Request, to string) *http.Response
 	CreateBlockPageResponse(req *http.Request, appliedRules []rule.Rule, whitelistPort int) (*http.Response, error)
@@ -390,10 +395,11 @@ func (f *Filter) markSeen(rule string) bool {
 
 // HandleRequest handles the given request by matching it against the filter rules.
 // If the request should be blocked, it returns a response that blocks the request. If the request should be modified, it modifies it in-place.
+// If a rule changes the URL of a page load, it returns a redirect to the new URL.
 func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*http.Response, error) {
 	initialURL := req.URL.String()
 
-	appliedRules, shouldBlock, redirectURL := f.networkRules.ModifyReq(req)
+	appliedRules, shouldBlock, newURL := f.networkRules.ModifyReq(req)
 	if shouldBlock {
 		f.actionObserver.OnFilterBlock(req.Method, initialURL, req.Header.Get("Referer"), appliedRules, processInfo)
 
@@ -413,9 +419,29 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 		return f.networkRules.CreateBlockResponse(req), nil
 	}
 
-	if redirectURL != "" {
-		f.actionObserver.OnFilterRedirect(req.Method, initialURL, redirectURL, req.Header.Get("Referer"), appliedRules, processInfo)
-		return f.networkRules.CreateRedirectResponse(req, redirectURL), nil
+	// ModifyReq has already rewritten req.URL. Only a page load is redirected to the
+	// new URL, so that the address bar and the page's own scripts don't see the removed
+	// parameters. Any other request is forwarded with the new URL instead. Browsers
+	// would reject a redirect we make up for several kinds of request: preflights and
+	// WebSocket handshakes can't be redirected, fetches can opt out of redirects, and a
+	// CORS request needs CORS headers on the redirect that match its credentials mode.
+	// Forwarding works for all of them.
+	//
+	// When a service worker passes a page load on with fetch(event.request), Chrome and
+	// Safari keep Sec-Fetch-Mode: navigate, but Firefox sends same-origin with
+	// Sec-Fetch-Dest: empty. The worker hands our redirect to the browser, which then
+	// loads the new URL. Fetches that page scripts make with mode: "same-origin" send
+	// the same headers and get the redirect too. They follow it unless they opt out of
+	// redirects: CORS doesn't apply to them, and the new URL has the same origin.
+	// Ordinary same-origin fetches use mode "cors" and are forwarded.
+	//
+	// Over plain HTTP, browsers send Fetch Metadata only to loopback addresses, so other
+	// plain-HTTP page loads keep their parameters in the address bar.
+	mode := req.Header.Get("Sec-Fetch-Mode")
+	isPageLoad := mode == "navigate" || (mode == "same-origin" && req.Header.Get("Sec-Fetch-Dest") == "empty")
+	if newURL != "" && isPageLoad {
+		f.actionObserver.OnFilterRedirect(req.Method, initialURL, newURL, req.Header.Get("Referer"), appliedRules, processInfo)
+		return f.networkRules.CreateRedirectResponse(req, newURL), nil
 	}
 
 	if len(appliedRules) > 0 {
@@ -423,6 +449,62 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 	}
 
 	return nil, nil
+}
+
+// HandleCNAMEs checks the CNAME chain of req's host, which cnames returns, against the
+// blocking rules. It skips page loads and requests from the host's own pages without
+// calling cnames, which can wait for a DNS lookup. If a rule matches, it reports the
+// block to the observer and returns the response to send. Otherwise it returns nil.
+func (f *Filter) HandleCNAMEs(req *http.Request, cnames func() []string, processInfo process.Info) *http.Response {
+	// A site's own host can have a CNAME record, such as a blog on a hosting platform,
+	// and a block would replace the page with a bare 403.
+	dest := req.Header.Get("Sec-Fetch-Dest")
+	if dest == "document" {
+		return nil
+	}
+	// Over plain HTTP, browsers send Fetch Metadata only to loopback addresses. Without it,
+	// a request for HTML is taken for a page load. Frames and prefetches pass too: a tracker
+	// that gets through costs less than a page that doesn't. fetchmeta.IsLikelyUserNavigation
+	// would also let frames with Fetch Metadata through, which must stay checked.
+	if dest == "" && req.URL.Scheme == "http" && strings.Contains(req.Header.Get("Accept"), "text/html") {
+		return nil
+	}
+	// A tracker can't hide behind the host that serves the page.
+	if req.Header.Get("Sec-Fetch-Site") == "same-origin" {
+		return nil
+	}
+	if referer, err := url.Parse(req.Header.Get("Referer")); err == nil && strings.EqualFold(referer.Hostname(), req.URL.Hostname()) {
+		return nil
+	}
+
+	host := strings.ToLower(strings.TrimSuffix(req.URL.Hostname(), "."))
+	var foreign []string // a new slice, because the chain belongs to the resolver's cache
+	for _, target := range cnames() {
+		if !sameDomain(host, target) {
+			foreign = append(foreign, target)
+		}
+	}
+	if len(foreign) == 0 {
+		return nil
+	}
+
+	target, r, ok := f.networkRules.MatchCNAMEs(req, foreign)
+	if !ok {
+		return nil
+	}
+	f.actionObserver.OnFilterBlockCNAME(req.Method, req.URL.String(), target, req.Header.Get("Referer"), []rule.Rule{r}, processInfo)
+	return f.networkRules.CreateBlockResponse(req)
+}
+
+// sameDomain reports whether a and b have the same registrable domain. It is false if
+// either has none, such as a public suffix.
+func sameDomain(a, b string) bool {
+	domainA, err := publicsuffix.EffectiveTLDPlusOne(a)
+	if err != nil {
+		return false
+	}
+	domainB, err := publicsuffix.EffectiveTLDPlusOne(b)
+	return err == nil && domainA == domainB
 }
 
 // Finalize optimizes internal data structures after all filter lists have been loaded.

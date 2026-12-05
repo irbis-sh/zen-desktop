@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	"testing/iotest"
 
 	"github.com/irbis-sh/zen-desktop/internal/filterliststore"
+	"github.com/irbis-sh/zen-desktop/internal/networkrules"
 	"github.com/irbis-sh/zen-desktop/internal/networkrules/rule"
 	"github.com/irbis-sh/zen-desktop/internal/process"
 )
@@ -457,6 +459,209 @@ func TestAddReaderAppliesDirectives(t *testing.T) {
 	assertRules(t, rules.got(), "||on.example.com^")
 }
 
+func TestHandleCNAMEsSkipsWithoutLookup(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		url     string
+		headers http.Header
+	}{
+		{name: "page load", url: "https://sstats.adobe.com/b/ss/x", headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}},
+		{name: "page load over plain HTTP", url: "http://sstats.adobe.com/b/ss/x", headers: http.Header{"Accept": {pageAccept}}},
+		{name: "same-origin", url: "https://sstats.adobe.com/b/ss/x", headers: http.Header{"Sec-Fetch-Dest": {"image"}, "Sec-Fetch-Site": {"same-origin"}}},
+		{name: "Referer on the request's host", url: "https://sstats.adobe.com/b/ss/x", headers: http.Header{"Referer": {"https://SSTATS.adobe.com:443/page"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, obs := newCNAMETestFilter(t)
+			req := newCNAMETestRequest(tt.url, tt.headers)
+			var calls int
+			cnames := func() []string {
+				calls++
+				return []string{"adobe.com.ssl.d1.sc.omtrdc.net"}
+			}
+
+			if res := f.HandleCNAMEs(req, cnames, process.Info{}); res != nil {
+				t.Errorf("HandleCNAMEs = %d response, want nil", res.StatusCode)
+			}
+			if calls != 0 || len(obs.got()) != 0 {
+				t.Errorf("cnames called %d times and observer %d, want 0 each", calls, len(obs.got()))
+			}
+		})
+	}
+}
+
+func TestHandleCNAMEsChecksOtherRequests(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		url     string
+		headers http.Header
+	}{
+		{name: "any type over plain HTTP", url: "http://sstats.adobe.com/", headers: http.Header{"Accept": {"*/*"}}},
+		{name: "image over plain HTTP", url: "http://sstats.adobe.com/", headers: http.Header{"Accept": {"image/avif,image/webp,*/*;q=0.8"}}},
+		{name: "no Accept over plain HTTP", url: "http://sstats.adobe.com/", headers: http.Header{}},
+		// Browsers send Fetch Metadata to a loopback site over plain HTTP. Without
+		// Sec-Fetch-Mode, fetchmeta.IsLikelyUserNavigation wouldn't accept the frames, and
+		// these cases wouldn't catch its use in HandleCNAMEs.
+		{name: "frame over plain HTTP", url: "http://sstats.adobe.com/", headers: http.Header{"Accept": {pageAccept}, "Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Mode": {"navigate"}}},
+		{name: "frame", url: "https://sstats.adobe.com/", headers: http.Header{"Accept": {pageAccept}, "Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Mode": {"navigate"}}},
+		{name: "HTML without Fetch Metadata", url: "https://sstats.adobe.com/", headers: http.Header{"Accept": {pageAccept}}},
+		{name: "fetch of HTML", url: "https://sstats.adobe.com/", headers: http.Header{"Accept": {"text/html"}, "Sec-Fetch-Dest": {"empty"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, _ := newCNAMETestFilter(t, `||omtrdc.net^`)
+			req := newCNAMETestRequest(tt.url, tt.headers)
+
+			res := f.HandleCNAMEs(req, func() []string { return []string{"adobe.com.ssl.d1.sc.omtrdc.net"} }, process.Info{})
+			if res == nil || res.StatusCode != http.StatusForbidden {
+				t.Errorf("HandleCNAMEs = %+v, want a 403", res)
+			}
+		})
+	}
+}
+
+func TestHandleCNAMEsMatchesOnlyForeignTargets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		url       string
+		target    string
+		wantBlock bool
+	}{
+		{name: "foreign target", url: "https://sstats.adobe.com/", target: "x.omtrdc.net", wantBlock: true},
+		{name: "target on the host's domain", url: "https://sstats.adobe.com/", target: "metrics.adobe.com"},
+		{name: "target on the domain of a host with upper case and a trailing dot", url: "https://SSTATS.Adobe.com./", target: "metrics.adobe.com"},
+		{name: "target that is a public suffix", url: "https://sstats.adobe.com/", target: "github.io", wantBlock: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f, _ := newCNAMETestFilter(t, `||omtrdc.net^`, `||metrics.adobe.com^`, `||github.io^`)
+			req := newCNAMETestRequest(tt.url, http.Header{"Sec-Fetch-Dest": {"image"}})
+
+			res := f.HandleCNAMEs(req, func() []string { return []string{tt.target} }, process.Info{})
+			if (res != nil) != tt.wantBlock {
+				t.Errorf("HandleCNAMEs blocked = %v, want %v", res != nil, tt.wantBlock)
+			}
+		})
+	}
+}
+
+func TestHandleCNAMEsReportsBlock(t *testing.T) {
+	t.Parallel()
+
+	f, obs := newCNAMETestFilter(t, `||omtrdc.net^`)
+	const rawURL = "https://sstats.adobe.com/b/ss/x?a=1"
+	req := newCNAMETestRequest(rawURL, http.Header{"Sec-Fetch-Dest": {"image"}, "Referer": {"https://www.adobe.com/"}})
+	chain := []string{"adobe.com.ssl.d1.sc.omtrdc.net"}
+
+	res := f.HandleCNAMEs(req, func() []string { return chain }, process.Info{})
+
+	if res == nil || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("HandleCNAMEs = %+v, want a 403", res)
+	}
+	want := []cnameBlock{{url: rawURL, cname: chain[0], referer: "https://www.adobe.com/", rule: `||omtrdc.net^`}}
+	if got := obs.got(); !slices.Equal(got, want) {
+		t.Errorf("observer got %+v, want %+v", got, want)
+	}
+}
+
+func TestHandleCNAMEsWithoutMatch(t *testing.T) {
+	t.Parallel()
+
+	f, obs := newCNAMETestFilter(t, `||omtrdc.net^`)
+	req := newCNAMETestRequest("https://sstats.adobe.com/", http.Header{"Sec-Fetch-Dest": {"image"}})
+
+	if res := f.HandleCNAMEs(req, func() []string { return []string{"cdn.example.net"} }, process.Info{}); res != nil {
+		t.Errorf("HandleCNAMEs = %d response, want nil", res.StatusCode)
+	}
+	if len(obs.got()) != 0 {
+		t.Errorf("observer got %+v, want nothing", obs.got())
+	}
+}
+
+func TestHandleRequestRedirectsOnlyPageLoads(t *testing.T) {
+	t.Parallel()
+
+	const (
+		rawURL   = "https://cdn.example.com/video?id=1&btag=x"
+		cleanURL = "https://cdn.example.com/video?id=1"
+	)
+	tests := []struct {
+		name         string
+		method       string
+		headers      http.Header
+		wantRedirect bool
+	}{
+		{name: "page load", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "form submission", method: http.MethodPost, headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}, "Origin": {"https://www.example.com"}}, wantRedirect: true},
+		{name: "frame", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "page load passed on by a service worker", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"navigate"}}, wantRedirect: true},
+		{name: "page load passed on by a service worker in Firefox", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"same-origin"}}, wantRedirect: true},
+		{name: "same-origin fetch", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Site": {"same-origin"}}},
+		{name: "worker script", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"worker"}, "Sec-Fetch-Mode": {"same-origin"}}},
+		{name: "fetch with credentials", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Origin": {"https://www.example.com"}}},
+		{name: "preflight", method: http.MethodOptions, headers: http.Header{"Sec-Fetch-Mode": {"cors"}, "Origin": {"https://www.example.com"}, "Access-Control-Request-Method": {"PUT"}}},
+		{name: "WebSocket handshake", method: http.MethodGet, headers: http.Header{"Sec-Fetch-Dest": {"websocket"}, "Sec-Fetch-Mode": {"websocket"}, "Connection": {"Upgrade"}, "Upgrade": {"websocket"}}},
+		{name: "no Fetch Metadata", method: http.MethodGet, headers: http.Header{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			nr := networkrules.New()
+			if _, err := nr.ParseRule("$removeparam=btag", nil); err != nil {
+				t.Fatalf("ParseRule: %v", err)
+			}
+			obs := &requestObserver{}
+			f, err := NewFilter(nr, fakeInjector{}, &fakeStore{}, obs, fakeWhitelist{})
+			if err != nil {
+				t.Fatalf("NewFilter: %v", err)
+			}
+			req := httptest.NewRequest(tt.method, rawURL, nil)
+			req.Header = tt.headers
+
+			res, err := f.HandleRequest(req, process.Info{})
+			if err != nil {
+				t.Fatalf("HandleRequest: %v", err)
+			}
+
+			wantEvent := requestEvent{kind: "modify", url: rawURL}
+			if tt.wantRedirect {
+				wantEvent = requestEvent{kind: "redirect", url: rawURL, to: cleanURL}
+				if res == nil || res.StatusCode != http.StatusTemporaryRedirect || res.Header.Get("Location") != cleanURL {
+					t.Fatalf("HandleRequest = %+v, want a 307 to %s", res, cleanURL)
+				}
+				for name := range res.Header {
+					if strings.HasPrefix(name, "Access-Control-") {
+						t.Errorf("redirect has header %s, want no CORS headers", name)
+					}
+				}
+			} else {
+				if res != nil {
+					t.Errorf("HandleRequest = %d response, want nil", res.StatusCode)
+				}
+				if got := req.URL.String(); got != cleanURL {
+					t.Errorf("forwarded URL = %s, want %s", got, cleanURL)
+				}
+			}
+			if want := []requestEvent{wantEvent}; !slices.Equal(obs.events, want) {
+				t.Errorf("observer got %+v, want %+v", obs.events, want)
+			}
+		})
+	}
+}
+
 func newTestFilter(t *testing.T, store *fakeStore) (*Filter, *fakeNetworkRules) {
 	t.Helper()
 	rules := &fakeNetworkRules{}
@@ -590,6 +795,9 @@ func (n *fakeNetworkRules) ModifyReq(*http.Request) ([]rule.Rule, bool, string) 
 func (n *fakeNetworkRules) ModifyRes(*http.Request, *http.Response) ([]rule.Rule, error) {
 	return nil, nil
 }
+func (n *fakeNetworkRules) MatchCNAMEs(*http.Request, []string) (string, rule.Rule, bool) {
+	return "", rule.Rule{}, false
+}
 func (n *fakeNetworkRules) CreateBlockResponse(*http.Request) *http.Response { return nil }
 func (n *fakeNetworkRules) CreateRedirectResponse(*http.Request, string) *http.Response {
 	return nil
@@ -635,7 +843,82 @@ type fakeObserver struct{}
 func (fakeObserver) OnFilterBlock(string, string, string, []rule.Rule, process.Info)            {}
 func (fakeObserver) OnFilterRedirect(string, string, string, string, []rule.Rule, process.Info) {}
 func (fakeObserver) OnFilterModify(string, string, string, []rule.Rule, process.Info)           {}
+func (fakeObserver) OnFilterBlockCNAME(string, string, string, string, []rule.Rule, process.Info) {
+}
 
 type fakeWhitelist struct{}
 
 func (fakeWhitelist) GetPort() int { return 0 }
+
+// pageAccept is the Accept header a browser sends with a page load.
+const pageAccept = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+
+// newCNAMETestFilter returns a filter with real network rules holding rules, and the
+// observer it reports CNAME blocks to.
+func newCNAMETestFilter(t *testing.T, rules ...string) (*Filter, *cnameObserver) {
+	t.Helper()
+
+	nr := networkrules.New()
+	for _, r := range rules {
+		if _, err := nr.ParseRule(r, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	obs := &cnameObserver{}
+	f, err := NewFilter(nr, fakeInjector{}, &fakeStore{}, obs, fakeWhitelist{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f, obs
+}
+
+func newCNAMETestRequest(rawURL string, headers http.Header) *http.Request {
+	req := httptest.NewRequest(http.MethodGet, rawURL, nil)
+	req.Header = headers
+	return req
+}
+
+type cnameBlock struct {
+	url, cname, referer, rule string
+}
+
+// cnameObserver records the CNAME blocks it is told about.
+type cnameObserver struct {
+	fakeObserver
+
+	mu     sync.Mutex
+	blocks []cnameBlock
+}
+
+func (o *cnameObserver) OnFilterBlockCNAME(_, url, cname, referer string, rules []rule.Rule, _ process.Info) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.blocks = append(o.blocks, cnameBlock{url: url, cname: cname, referer: referer, rule: rules[0].RawRule})
+}
+
+func (o *cnameObserver) got() []cnameBlock {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.blocks)
+}
+
+type requestEvent struct {
+	kind, url, to string
+}
+
+// requestObserver records the redirects and in-place modifications it is told about.
+// Each test gives a filter its own observer and calls the filter from one goroutine, so
+// it needs no lock.
+type requestObserver struct {
+	fakeObserver
+
+	events []requestEvent
+}
+
+func (o *requestObserver) OnFilterRedirect(_, url, to, _ string, _ []rule.Rule, _ process.Info) {
+	o.events = append(o.events, requestEvent{kind: "redirect", url: url, to: to})
+}
+
+func (o *requestObserver) OnFilterModify(_, url, _ string, _ []rule.Rule, _ process.Info) {
+	o.events = append(o.events, requestEvent{kind: "modify", url: url})
+}

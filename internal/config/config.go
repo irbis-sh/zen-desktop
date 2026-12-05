@@ -133,6 +133,9 @@ type Config struct {
 		Routing      RoutingConfig `json:"routing"`
 	} `json:"proxy"`
 	UpdatePolicy UpdatePolicyType `json:"updatePolicy"`
+	// DNS is at the top level, rather than under Proxy, so that system-wide DNS can use it
+	// too.
+	DNS DNSConfig `json:"dns"`
 
 	Locale string `json:"locale"`
 
@@ -147,6 +150,10 @@ type DebugData struct {
 	Architecture          string         `json:"architecture"`
 	Version               string         `json:"version"`
 	KeyStorage            KeyStorageType `json:"keyStorage"`
+	// DNSServer is "unknown" for a value that isn't in DNSServerEnum. Debug data goes into
+	// public issues, and a hand-edited config can hold a URL with an account ID there.
+	// For the same reason, the custom URL and the system domains are left out.
+	DNSServer string `json:"dnsServer"`
 }
 
 func (c *Config) ExportDebugData() (string, error) {
@@ -165,12 +172,24 @@ func (c *Config) ExportDebugData() (string, error) {
 		Architecture:          runtime.GOARCH,
 		Version:               Version,
 		KeyStorage:            c.Certmanager.KeyStorage,
+		DNSServer:             debugDNSServer(c.DNS.Server),
 	}
 	jsonData, err := json.MarshalIndent(debugData, "", "  ")
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal debug data: %w", err)
 	}
 	return string(jsonData), nil
+}
+
+func debugDNSServer(server DNSServer) string {
+	switch {
+	case server == "":
+		return string(DNSServerSystem)
+	case isKnownDNSServer(server):
+		return string(server)
+	default:
+		return "unknown"
+	}
 }
 
 func init() {
@@ -227,6 +246,18 @@ func New() (*Config, error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to read default config file: %v", err)
 		}
+		// The default config reflects every migration, so record them all as
+		// applied, and do it before writing the config, so that no config exists
+		// without the record. RunMigrations only runs later, and some processes
+		// exit before then, such as zen --uninstall-ca. Without the record, the
+		// next launch would take the config for one from before v0.3.0 and run
+		// every legacy migration over it, which duplicates filter lists.
+		if err := writeAppliedMigrations(len(migrations)); err != nil {
+			return nil, fmt.Errorf("failed to write applied migrations file: %v", err)
+		}
+		if err := writeLastMigration(); err != nil {
+			return nil, fmt.Errorf("failed to write last migration file: %v", err)
+		}
 		if err := os.WriteFile(configFile, configData, 0644); err != nil {
 			return nil, fmt.Errorf("failed to write config file: %v", err)
 		}
@@ -263,9 +294,20 @@ func (c *Config) AddFilterList(list FilterList) error {
 	})
 }
 
+// AddFilterLists adds the lists whose URLs aren't in the config yet. Unlike
+// [Config.AddFilterList], it skips an existing URL without an error, because an import
+// often overlaps with the lists the user already has.
 func (c *Config) AddFilterLists(lists []FilterList) error {
 	return c.update(func() error {
-		c.Filter.FilterLists = append(c.Filter.FilterLists, lists...)
+	outer:
+		for _, list := range lists {
+			for _, existingList := range c.Filter.FilterLists {
+				if existingList.URL == list.URL {
+					continue outer
+				}
+			}
+			c.Filter.FilterLists = append(c.Filter.FilterLists, list)
+		}
 		return nil
 	})
 }
@@ -397,6 +439,14 @@ func (c *Config) SetIgnoredHosts(hosts []string) error {
 		c.Proxy.IgnoredHosts = hosts
 		return nil
 	})
+}
+
+// GetDNS returns the DNS settings.
+func (c *Config) GetDNS() DNSConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.DNS
 }
 
 func (c *Config) GetRouting() RoutingConfig {
@@ -564,7 +614,7 @@ func (c *Config) update(fn func() error) error {
 // saveLocked saves the config to disk.
 // The caller must hold c's write lock.
 func (c *Config) saveLocked() error {
-	configData, err := json.Marshal(c)
+	configData, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}

@@ -1,5 +1,101 @@
 # Changelog
 
+## v0.31.2
+
+### What's New
+
+* **Homebrew stops offering the same update**
+  Zen v0.31.1 shipped with the wrong version, 0.30.1, in its bundle metadata. As a result, Homebrew kept offering to upgrade Zen from 0.31.1 to 0.31.1. Run `brew upgrade` once more to get v0.31.2 and stop the loop. Thanks to @xXSalamanderXx for reporting this!
+* **Fixed a memory leak**
+  Each time you turned Zen off and on again, it held on to up to about 10 MB of memory it no longer needed, until you quit the app. This is fixed.
+* Other minor bugfixes and improvements.
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.31.1...v0.31.2
+
+## v0.31.1
+
+### What's New
+
+* **TikTok videos play again**
+  We fixed an issue that was preventing TikTok videos from playing with Zen on.
+* **Zen starts on older Linux PCs again**
+  Zen v0.30.0 didn't start on some Linux PCs, mostly ones with older processors, and showed "CPU ISA level is lower than required". This is fixed. If you updated to v0.30.0 and Zen no longer starts, you'll need to reinstall it manually. Thanks to u/backoffu for reporting this!
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.30.0...v0.30.1
+
+## v0.30.0
+
+### What's New
+
+* **Encrypted DNS**
+  Zen can now encrypt its DNS queries with DNS over HTTPS. Choose Quad9, Cloudflare, Google, OpenDNS or your own server under Settings > DNS.
+  The setting is experimental and off by default, so please try it out and tell us how it went. See [our blog post](https://irbis.sh/blog/introducing-support-for-doh/) for more details.
+* **Protection against CNAME cloaking**
+  Some sites use DNS (CNAME) records to make a third-party tracking server look like part of the site, so filter rules for that server's domain don't match. With encrypted DNS on, Zen checks these records and blocks matching requests.
+* **More filter rules work**
+  * Added the `set-cookie`, `set-cookie-reload`, `trusted-set-cookie` and `trusted-set-cookie-reload` scriptlets. Cookie notice lists use them to dismiss banners by saving an answer in advance.
+  * Fixed the `set-constant` scriptlet, which set numbers as text and set the wrong value for promises. Its alias, `set`, now works too.
+  * `$jsonprune` rules that write `$` as `\$` now load. This adds rules that remove ads from data sent by Prime Video, Pluto TV and MSN. Thanks to @LucasM4r!
+  * The `$domain`, `$third-party` and `$method` modifiers now also work in rules that change responses. Thanks to @prascli!
+* **Faster filtering**
+  Zen now checks requests against the filter lists about three times faster.
+* **Connection fixes**
+  Zen could lose the first message on a WebSocket connection, which live chats and similar features use. On plain HTTP sites, blocked requests returned a page of raw text, and redirects made by Zen didn't work. All three are fixed.
+* **Tidier folders on Linux**
+  Zen's files were unnecessarily spread over multiple folders. They now stay in one `zen` folder. Zen deletes the old folders when it updates. Thanks to @samzorn for reporting this, and @ohdonny and @BUTTER-BEAR for the details!
+* **Readable config file**
+  `config.json` is now indented, so it's easier to read and edit by hand. Thanks to @viesloxy!
+* Other minor bugfixes and improvements.
+
+### New Contributors
+* @prascli made their first contribution in https://github.com/irbis-sh/zen-desktop/pull/881
+* @viesloxy made their first contribution in https://github.com/irbis-sh/zen-desktop/pull/906
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.29.0...v0.30.0
+
+## v0.29.0
+
+### What's New
+
+* **Fixed garbled text on non-UTF-8 sites**
+  Zen used to convert every page it modified to UTF-8. Some sites use other encodings, such as some Chinese and Japanese forums. On those sites, this garbled the page text and replies you posted. Zen now keeps each page's original encoding. Thanks to @cmhdream and u/WittyWanderer420 for reporting this!
+* **Szia!**
+  Zen is now available in Hungarian, thanks to @gellert234-dev!
+* **Filter rule fixes**
+  Zen sometimes applied filter rules to the wrong kinds of requests. It now matches rules to requests the same way uBlock Origin and AdGuard do. As a result, tracking parameters are now also removed from links you click, and rules meant only for page loads no longer affect other requests.
+  If you wrote your own `@@...$document` rule to unblock a site, it now unblocks only the page itself, not the rest of the site's content. To unblock everything, use `@@||example.com^` instead. The block page's "Allow" button already does this.
+* **Lower memory use**
+  Zen now uses about 12 MB less memory with the default filter lists.
+* Other minor bugfixes and improvements.
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.28.0...v0.29.0
+
+## v0.28.0
+
+### What's New
+
+* **Translated block and error pages**
+  Before, the block page and the error pages Zen shows when a site fails to load were always in English. They now use the language you chose in the app.
+* **Exception rule fixes**
+  Filter lists often allow something on just one site, with a rule like `@@||moatads.com^$script,domain=nascar.com`. Zen ignored most of these rules unless a block rule had exactly the same modifiers, which was incorrect behaviour. Zen now applies them the same way uBlock Origin and AdGuard do.
+* **Lower memory use**
+  Zen now uses about 60 MB less memory with the default filter lists.
+* **Security update**
+  Zen is now built with Go 1.27.3, which rejects certificates issued through compromised intermediate CAs (CVE-2026-111943). Your system's certificate store should already reject them, but this adds a second check.
+* Other minor bugfixes and improvements.
+
+Thank you for using Zen!
+
+**Full Changelog**: https://github.com/irbis-sh/zen-desktop/compare/v0.27.1...v0.28.0
+
 ## v0.27.1
 
   ## What's New

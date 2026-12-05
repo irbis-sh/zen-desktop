@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -17,15 +19,17 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/irbis-sh/zen-desktop/internal/process"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 // TestNetDialerIsBounded pins the property every outbound path leans on: the shared
-// dialer must impose a usable connect timeout. Zero is no timeout at all and hands the
+// dialers must impose a usable connect timeout. Zero is no timeout at all and hands the
 // wait back to the OS - over two minutes on Linux. Negative is degenerate the other
 // way: net.Dialer reads it as an already-expired deadline, so every dial fails at once.
 // The behavioural tests here supply a timeout of their own, so none of them can catch
@@ -33,10 +37,13 @@ import (
 func TestNetDialerIsBounded(t *testing.T) {
 	t.Parallel()
 
-	p := newTestProxy(t)
+	p := newTestProxy(t, &net.Resolver{})
 
 	if p.netDialer.Timeout <= 0 {
 		t.Fatalf("netDialer.Timeout = %v, want > 0: an unbounded dial leaves the wait to the OS connect timeout", p.netDialer.Timeout)
+	}
+	if p.dnsDialer.Timeout <= 0 {
+		t.Fatalf("dnsDialer.Timeout = %v, want > 0: an unbounded dial leaves the wait to the OS connect timeout", p.dnsDialer.Timeout)
 	}
 }
 
@@ -167,6 +174,101 @@ func TestTunnelForwardsTraffic(t *testing.T) {
 	}
 }
 
+// TestTunnelPassesUpstreamEOFToClient covers a server that sends a response and closes
+// while the client stays connected and sends nothing more. The client must get all of
+// the response, then EOF, instead of waiting for more.
+func TestTunnelPassesUpstreamEOFToClient(t *testing.T) {
+	t.Parallel()
+
+	want := bytes.Repeat([]byte("x"), 1<<20)
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+			return
+		}
+		conn.Write(want)
+	})
+
+	conn, br, resp := connectThrough(t, startTestProxy(t, nil), upstream)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if _, err := io.WriteString(conn, "request\n"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+
+	got, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Fatalf("got %d bytes, want %d", len(got), len(want))
+	}
+}
+
+// TestTunnelPassesClientEOFToUpstream covers a client that half-closes after sending its
+// request, and a server that answers only once it reads EOF.
+func TestTunnelPassesClientEOFToUpstream(t *testing.T) {
+	t.Parallel()
+
+	const want = "response"
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		if _, err := io.ReadAll(conn); err != nil {
+			return
+		}
+		io.WriteString(conn, want)
+	})
+
+	conn, br, resp := connectThrough(t, startTestProxy(t, nil), upstream)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	if _, err := io.WriteString(conn, "request"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("close write: %v", err)
+	}
+
+	got, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	if string(got) != want {
+		t.Fatalf("response = %q, want %q", got, want)
+	}
+}
+
+// TestTunnelClosesBothOnUpstreamReset covers an upstream connection that fails while
+// the client waits for a response and sends nothing. The tunnel must close both sides
+// without waiting for the client, which an EOF passed on with CloseWrite would do.
+func TestTunnelClosesBothOnUpstreamReset(t *testing.T) {
+	t.Parallel()
+
+	client, clientSide := tcpPair(t)
+	upstream, upstreamSide := tcpPair(t)
+
+	done := make(chan struct{})
+	go func() {
+		linkBidirectionalTunnel(clientSide, upstreamSide)
+		close(done)
+	}()
+
+	// With a zero linger, Close sends a reset instead of a FIN.
+	if err := upstream.(*net.TCPConn).SetLinger(0); err != nil {
+		t.Fatalf("set linger: %v", err)
+	}
+	upstream.Close()
+
+	select {
+	case <-done:
+	case <-time.After(backstopTimeout):
+		t.Fatal("tunnel still open after the upstream reset")
+	}
+	if _, err := client.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("client read = %v, want EOF", err)
+	}
+}
+
 // localTestHost stands in for the local endpoint hostname. It sits under the
 // reserved .test TLD, so a regression that sends it down a real tunnel can only
 // fail resolution, never reach an actual host.
@@ -263,21 +365,20 @@ func TestLocalEndpointTLSFailureDoesNotDisableMITM(t *testing.T) {
 	}
 }
 
-// TestLocalEndpointWinsOverShouldProxyExclusion guards the remaining check ordering
-// in proxyConnect and proxyHTTP: a routing policy that excludes the requesting
-// process tunnels every other host, and a tunnel would dial the endpoint's
-// hostname for real. The consulted flag keeps the test honest - shouldProxy is
-// only reached when the requesting process is identified, so if process lookup
-// ever breaks under test, this fails loudly instead of passing vacuously.
-func TestLocalEndpointWinsOverShouldProxyExclusion(t *testing.T) {
+// TestLocalEndpointWinsOverTunnelRoute guards the remaining check ordering in
+// proxyConnect and proxyHTTP: a process routed past the filter has every other
+// host tunnelled, and a tunnel would dial the endpoint's hostname for real. The
+// consulted flag keeps the test honest: if the proxy ever stops consulting the
+// route, this fails instead of passing vacuously.
+func TestLocalEndpointWinsOverTunnelRoute(t *testing.T) {
 	t.Parallel()
 
 	var consulted atomic.Bool
-	excludeEverything := func(string) bool {
+	tunnelEverything := func(string) routing.Route {
 		consulted.Store(true)
-		return false
+		return routing.Tunnel
 	}
-	_, addr := startLocalEndpointProxy(t, noopFilter{}, excludeEverything)
+	_, addr := startLocalEndpointProxy(t, noopFilter{}, tunnelEverything)
 
 	if body := localEndpointGet(t, addr, localTestHost+":443"); body != localEndpointBody {
 		t.Fatalf("CONNECT body = %q, want %q", body, localEndpointBody)
@@ -288,7 +389,7 @@ func TestLocalEndpointWinsOverShouldProxyExclusion(t *testing.T) {
 	}
 
 	if !consulted.Load() {
-		t.Fatal("shouldProxy was never consulted: process lookup did not identify the test process, so the exclusion ordering went unexercised")
+		t.Fatal("route was never consulted, so the check ordering went unexercised")
 	}
 }
 
@@ -315,15 +416,239 @@ func TestLocalEndpointImmuneToFilter(t *testing.T) {
 	}
 }
 
+// TestFilterResponseSentAsIsOverPlainHTTP guards against writing the filter's response
+// in its wire form, which sends a 200 with the real status line as the start of the body.
+func TestFilterResponseSentAsIsOverPlainHTTP(t *testing.T) {
+	t.Parallel()
+
+	addr := startTestProxy(t, func(p *Proxy) { p.filter = blockEverythingFilter{} })
+
+	resp, err := proxyClient(t, addr).Get("http://blocked.test/")
+	if err != nil {
+		t.Fatalf("get through proxy: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if resp.StatusCode != http.StatusForbidden || string(body) != blockedBody {
+		t.Fatalf("status = %d, body = %q, want %d, %q", resp.StatusCode, body, http.StatusForbidden, blockedBody)
+	}
+}
+
+// TestUnknownProcessFollowsRoute checks that a request whose process can't be
+// identified still goes to the route function, as an empty path. Allowlist
+// mode relies on this to tunnel such requests rather than filter them. It also
+// checks that only Filter filters: Direct traffic that reaches the proxy anyway
+// is tunnelled.
+func TestUnknownProcessFollowsRoute(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, "upstream")
+	}))
+	// Cleanup, not defer: the parallel subtests run after this function returns.
+	t.Cleanup(upstream.Close)
+
+	tests := []struct {
+		name       string
+		route      routing.Route
+		wantStatus int
+	}{
+		{name: "filter", route: routing.Filter, wantStatus: http.StatusForbidden},
+		{name: "tunnel", route: routing.Tunnel, wantStatus: http.StatusOK},
+		{name: "direct", route: routing.Direct, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			p := newTestProxy(t, nil)
+			p.filter = blockEverythingFilter{}
+			var gotPaths []string
+			p.route = func(processPath string) routing.Route {
+				gotPaths = append(gotPaths, processPath)
+				return tt.route
+			}
+			defer p.Stop()
+
+			// A request built by httptest carries no local address, so process
+			// lookup fails.
+			rec := httptest.NewRecorder()
+			p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, upstream.URL, nil))
+
+			if len(gotPaths) != 1 || gotPaths[0] != "" {
+				t.Errorf("route called with %q, want one call with \"\"", gotPaths)
+			}
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+		})
+	}
+}
+
+// TestWriteRespOverHTTP2 sends responses over one HTTP/2 connection, half of them reset
+// mid-body. Every client has its own fill byte, so a copy buffer used by two responses at
+// once shows up as a corrupted body, or as a race under -race. A reset is the risky case:
+// a failed Write must not return while the server can still read from the buffer, or the
+// next response would overwrite it mid-send.
+func TestWriteRespOverHTTP2(t *testing.T) {
+	t.Parallel()
+
+	const (
+		clients  = 8
+		rounds   = 25
+		bodySize = 256 << 10 // Several trips through the 32 KB copy buffer.
+	)
+
+	aborted := make(chan struct{}, clients*rounds)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/whole/{fill}", func(w http.ResponseWriter, r *http.Request) {
+		body := io.LimitReader(fillReader(r.PathValue("fill")[0]), bodySize)
+		writeResp(w, &http.Response{StatusCode: http.StatusOK, ContentLength: bodySize, Body: io.NopCloser(body)})
+	})
+	mux.HandleFunc("/endless/{fill}", func(w http.ResponseWriter, r *http.Request) {
+		// The body never ends, so the only correct way out of writeResp is the abort panic.
+		// It must carry on to the server, which resets the stream because of it.
+		defer func() {
+			v := recover()
+			if v == http.ErrAbortHandler {
+				aborted <- struct{}{}
+			}
+			if v != nil {
+				panic(v)
+			}
+		}()
+		writeResp(w, &http.Response{StatusCode: http.StatusOK, ContentLength: -1, Body: io.NopCloser(fillReader(r.PathValue("fill")[0]))})
+	})
+
+	srv := httptest.NewUnstartedServer(mux)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	client := srv.Client()
+	client.Timeout = backstopTimeout
+
+	var wg sync.WaitGroup
+	for i := range clients {
+		fill := 'a' + byte(i)
+		wg.Go(func() {
+			for range rounds {
+				if i%2 == 0 {
+					if _, err := readHTTP2(client, fmt.Sprintf("%s/endless/%c", srv.URL, fill), 64<<10); err != nil {
+						t.Errorf("reading start of body: %v", err)
+						return
+					}
+					select {
+					case <-aborted:
+					case <-time.After(backstopTimeout):
+						t.Error("a handler did not abort after a client reset its stream")
+						return
+					}
+					continue
+				}
+
+				// One byte past the end, so that the read reaches EOF.
+				body, err := readHTTP2(client, fmt.Sprintf("%s/whole/%c", srv.URL, fill), bodySize+1)
+				if err != nil {
+					t.Errorf("reading body: %v", err)
+					return
+				}
+				if !bytes.Equal(body, bytes.Repeat([]byte{fill}, bodySize)) {
+					t.Errorf("body for fill %c is corrupted", fill)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// TestCNAMEBlock runs the check on each path a request can take. tracked.test doesn't
+// resolve, so a request that got past the check would fail with a 502 instead of the
+// filter's 403.
+func TestCNAMEBlock(t *testing.T) {
+	t.Parallel()
+
+	addr := startTestProxy(t, func(p *Proxy) {
+		p.filter = &cnameFilter{}
+		p.certGenerator = selfSignedCertGenerator{}
+		p.cnames = func(_ context.Context, host string) []string {
+			if host == "tracked.test" {
+				return []string{"tracker.example"}
+			}
+			return nil
+		}
+	})
+
+	t.Run("plain HTTP", func(t *testing.T) {
+		t.Parallel()
+
+		resp, err := proxyClient(t, addr).Get("http://tracked.test/")
+		if err != nil {
+			t.Fatalf("get through proxy: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+		}
+	})
+
+	t.Run("decrypted tunnel", func(t *testing.T) {
+		t.Parallel()
+
+		if status, _ := mitmGet(t, addr, "tracked.test:443", "tracked.test"); status != http.StatusForbidden {
+			t.Errorf("status = %d, want %d", status, http.StatusForbidden)
+		}
+	})
+
+	t.Run("wss handshake", func(t *testing.T) {
+		t.Parallel()
+
+		req, err := http.NewRequest(http.MethodGet, "https://tracked.test/", nil)
+		if err != nil {
+			t.Fatalf("build request: %v", err)
+		}
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+		if status, _ := mitmDo(t, addr, "tracked.test:443", req); status != http.StatusForbidden {
+			t.Errorf("status = %d, want %d", status, http.StatusForbidden)
+		}
+	})
+}
+
+func TestNoCNAMECheckWithoutCNAMEs(t *testing.T) {
+	t.Parallel()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(upstream.Close)
+	f := &cnameFilter{}
+	addr := startTestProxy(t, func(p *Proxy) { p.filter = f })
+
+	resp, err := proxyClient(t, addr).Get(upstream.URL)
+	if err != nil {
+		t.Fatalf("get through proxy: %v", err)
+	}
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK || f.calls.Load() != 0 {
+		t.Errorf("status = %d with %d checks, want %d with none", resp.StatusCode, f.calls.Load(), http.StatusOK)
+	}
+}
+
 // backstopTimeout keeps a regression from hanging CI. It sits far above every delay
 // these tests exercise, so it never fires on a healthy path.
 const backstopTimeout = 10 * time.Second
 
 // newTestProxy builds a Proxy without starting it.
-func newTestProxy(t *testing.T) *Proxy {
+func newTestProxy(t *testing.T, resolver *net.Resolver) *Proxy {
 	t.Helper()
 
-	p, err := NewProxy(noopFilter{}, unusedCertGenerator{}, 0, nil, "", nil)
+	p, err := NewProxy(noopFilter{}, unusedCertGenerator{}, 0, nil, "", nil, resolver, nil)
 	if err != nil {
 		t.Fatalf("create proxy: %v", err)
 	}
@@ -337,13 +662,13 @@ const localEndpointBody = "served locally"
 
 // startLocalEndpointProxy starts a proxy configured to serve a handler on
 // localTestHost and returns it along with its address.
-func startLocalEndpointProxy(t *testing.T, f filter, shouldProxy ShouldProxyFunc) (*Proxy, string) {
+func startLocalEndpointProxy(t *testing.T, f filter, route RouteFunc) (*Proxy, string) {
 	t.Helper()
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		io.WriteString(w, localEndpointBody)
 	})
-	p, err := NewProxy(f, selfSignedCertGenerator{}, 0, shouldProxy, localTestHost, handler)
+	p, err := NewProxy(f, selfSignedCertGenerator{}, 0, route, localTestHost, handler, nil, nil)
 	if err != nil {
 		t.Fatalf("create proxy: %v", err)
 	}
@@ -394,23 +719,32 @@ func localEndpointPlainGet(t *testing.T, proxyAddr string) string {
 func mitmGet(t *testing.T, proxyAddr, target, serverName string) (int, string) {
 	t.Helper()
 
+	req, err := http.NewRequest(http.MethodGet, "https://"+serverName+"/", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	return mitmDo(t, proxyAddr, target, req)
+}
+
+// mitmDo CONNECTs to target through the proxy at proxyAddr, completes the MITM TLS
+// handshake with req's host, and returns the status and body of req's response inside
+// the tunnel.
+func mitmDo(t *testing.T, proxyAddr, target string, req *http.Request) (int, string) {
+	t.Helper()
+
 	conn, _, resp := connectThrough(t, proxyAddr, target)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 
 	tlsConn := tls.Client(conn, &tls.Config{
-		ServerName:         serverName,
+		ServerName:         req.URL.Hostname(),
 		InsecureSkipVerify: true, // #nosec G402 -- the MITM certificate is self-signed on purpose; trust is not under test.
 	})
 	if err := tlsConn.Handshake(); err != nil {
 		t.Fatalf("TLS handshake: %v", err)
 	}
 
-	req, err := http.NewRequest(http.MethodGet, "https://"+serverName+"/", nil)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
 	if err := req.Write(tlsConn); err != nil {
 		t.Fatalf("write request: %v", err)
 	}
@@ -435,11 +769,19 @@ func mitmGet(t *testing.T, proxyAddr, target, serverName string) (int, string) {
 func startTestProxy(t *testing.T, configure func(*Proxy)) string {
 	t.Helper()
 
-	p := newTestProxy(t)
+	p := newTestProxy(t, nil)
 
 	if configure != nil {
 		configure(p)
 	}
+
+	return serveTestProxy(t, p)
+}
+
+// serveTestProxy starts p and returns its address. Change p's fields before calling it,
+// for the reason given at startTestProxy.
+func serveTestProxy(t *testing.T, p *Proxy) string {
+	t.Helper()
 
 	port, err := p.Start()
 	if err != nil {
@@ -514,8 +856,27 @@ func (noopFilter) HandleRequest(*http.Request, process.Info) (*http.Response, er
 	return nil, nil
 }
 
+func (noopFilter) HandleCNAMEs(*http.Request, func() []string, process.Info) *http.Response {
+	return nil
+}
+
 func (noopFilter) HandleResponse(*http.Request, *http.Response, process.Info) error {
 	return nil
+}
+
+// cnameFilter passes every request through HandleRequest, and blocks it in HandleCNAMEs
+// if its host has a CNAME chain.
+type cnameFilter struct {
+	noopFilter
+	calls atomic.Int32
+}
+
+func (f *cnameFilter) HandleCNAMEs(_ *http.Request, cnames func() []string, _ process.Info) *http.Response {
+	f.calls.Add(1)
+	if len(cnames()) == 0 {
+		return nil
+	}
+	return &http.Response{StatusCode: http.StatusForbidden, Header: make(http.Header), Body: http.NoBody}
 }
 
 // blockedBody is what blockEverythingFilter answers every request with.
@@ -523,7 +884,9 @@ const blockedBody = "blocked by test filter"
 
 // blockEverythingFilter blocks every request with a canned response, standing in
 // for a filter list rule that happens to match Zen's own assets.
-type blockEverythingFilter struct{}
+type blockEverythingFilter struct {
+	noopFilter
+}
 
 func (blockEverythingFilter) HandleRequest(*http.Request, process.Info) (*http.Response, error) {
 	return &http.Response{
@@ -531,10 +894,6 @@ func (blockEverythingFilter) HandleRequest(*http.Request, process.Info) (*http.R
 		Header:     make(http.Header),
 		Body:       io.NopCloser(strings.NewReader(blockedBody)),
 	}, nil
-}
-
-func (blockEverythingFilter) HandleResponse(*http.Request, *http.Response, process.Info) error {
-	return nil
 }
 
 // unusedCertGenerator satisfies NewProxy's non-nil check. Certificates are only
@@ -572,4 +931,86 @@ func (selfSignedCertGenerator) GetCertificate(host string) (*tls.Certificate, er
 		Certificate: [][]byte{der},
 		PrivateKey:  key,
 	}, nil
+}
+
+// fillReader is an endless body of one repeated byte. It has no WriteTo, like a body from
+// upstream. A bytes.Reader has one, and io.CopyBuffer would then skip writeResp's buffer.
+type fillReader byte
+
+func (f fillReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = byte(f)
+	}
+	return len(p), nil
+}
+
+// readHTTP2 GETs url and reads at most limit bytes of the body. It fails if the server didn't
+// answer over HTTP/2. Closing a body that has more to come resets the stream.
+func readHTTP2(client *http.Client, url string, limit int64) ([]byte, error) {
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.ProtoMajor != 2 {
+		return nil, fmt.Errorf("got %s, want HTTP/2", resp.Proto)
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// startTunnelUpstream starts a server that accepts one connection, passes it to serve,
+// and closes it when serve returns. It returns the server's address.
+func startTunnelUpstream(t *testing.T, serve func(net.Conn)) string {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
+			return
+		}
+		serve(conn)
+	}()
+
+	return ln.Addr().String()
+}
+
+// tcpPair returns both ends of a loopback TCP connection. Reads and writes on either end
+// fail after backstopTimeout.
+func tcpPair(t *testing.T) (net.Conn, net.Conn) {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+
+	dialed, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { dialed.Close() })
+	accepted, err := ln.Accept()
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	t.Cleanup(func() { accepted.Close() })
+
+	deadline := time.Now().Add(backstopTimeout)
+	for _, c := range []net.Conn{dialed, accepted} {
+		if err := c.SetDeadline(deadline); err != nil {
+			t.Fatalf("set deadline: %v", err)
+		}
+	}
+	return dialed, accepted
 }

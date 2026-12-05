@@ -18,6 +18,7 @@ import (
 
 	"github.com/irbis-sh/zen-desktop/internal/process"
 	"github.com/irbis-sh/zen-desktop/internal/redacted"
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 const (
@@ -39,12 +40,14 @@ type certGenerator interface {
 // filter is an interface capable of filtering HTTP requests.
 type filter interface {
 	HandleRequest(*http.Request, process.Info) (*http.Response, error)
+	HandleCNAMEs(req *http.Request, cnames func() []string, processInfo process.Info) *http.Response
 	HandleResponse(*http.Request, *http.Response, process.Info) error
 }
 
-// ShouldProxyFunc should report whether requests from processPath should be handled by the proxy.
-// Returning false makes the proxy tunnel/forward traffic without filtering or MITM.
-type ShouldProxyFunc func(processPath string) bool
+// RouteFunc returns the route for requests from processPath, which is empty
+// for a process the proxy couldn't identify. The proxy filters requests routed
+// [routing.Filter] and forwards the rest unchanged, without MITM.
+type RouteFunc func(processPath string) routing.Route
 
 // Proxy is a forward HTTP/HTTPS proxy that can filter requests.
 type Proxy struct {
@@ -54,19 +57,29 @@ type Proxy struct {
 	server             *http.Server
 	requestTransport   *http.Transport
 	requestClient      *http.Client
-	netDialer          *net.Dialer
-	shouldProxy        ShouldProxyFunc
+	unfilteredClient   *http.Client // like requestClient, but dials with netDialer
+	netDialer          *net.Dialer  // filtered traffic dials only through p.dial, which picks the dialer
+	dnsDialer          *net.Dialer  // nil without a resolver
+	route              RouteFunc
 	localHost          string
 	localHandler       http.Handler
 	transparentHosts   []string
 	transparentHostsMu sync.RWMutex
+
+	// cnames returns host's CNAME chain. It is nil without a resolver.
+	cnames func(ctx context.Context, host string) []string
 }
 
 // NewProxy creates a proxy. localHost and localHandler, when set, name a host
 // the proxy answers for itself: requests to it are served by localHandler
 // instead of being forwarded upstream. Both must be set together or both left
 // empty.
-func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy ShouldProxyFunc, localHost string, localHandler http.Handler) (*Proxy, error) {
+//
+// resolver, when set, looks up the upstream hosts that contain a dot (see dial).
+// With resolver nil, the OS resolves every host. cnames, when set, returns an upstream
+// host's CNAME chain, which the filter then checks. With route nil, every
+// request is filtered.
+func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteFunc, localHost string, localHandler http.Handler, resolver *net.Resolver, cnames func(ctx context.Context, host string) []string) (*Proxy, error) {
 	if filter == nil {
 		return nil, errors.New("filter is nil")
 	}
@@ -81,17 +94,23 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy 
 		filter:        filter,
 		certGenerator: certGenerator,
 		port:          port,
-		shouldProxy:   shouldProxy,
+		route:         route,
 		localHost:     localHost,
 		localHandler:  localHandler,
+		cnames:        cnames,
 	}
 
 	p.netDialer = &net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: dialKeepAlive,
 	}
+	if resolver != nil {
+		d := *p.netDialer
+		d.Resolver = resolver
+		p.dnsDialer = &d
+	}
 	p.requestTransport = &http.Transport{
-		DialContext:           p.netDialer.DialContext,
+		DialContext:           p.dial,
 		ForceAttemptHTTP2:     true,
 		TLSHandshakeTimeout:   tlsHandshakeTimeout,
 		ResponseHeaderTimeout: responseHeaderTimeout,
@@ -99,18 +118,30 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, shouldProxy 
 		MaxIdleConnsPerHost:   maxIdleConnsPerHost,
 		IdleConnTimeout:       idleConnTimeout,
 	}
-	p.requestClient = &http.Client{
+	p.requestClient = newRequestClient(p.requestTransport)
+	// Unfiltered traffic looks up hosts with the OS resolver, as the app would without
+	// Zen: the user left the app alone, so its lookups shouldn't go to the DNS server
+	// chosen for Zen, or be blocked by it. It gets a transport of its own, so that a
+	// connection opened through one resolver is never reused for traffic meant for the
+	// other.
+	unfilteredTransport := p.requestTransport.Clone()
+	unfilteredTransport.DialContext = p.netDialer.DialContext
+	p.unfilteredClient = newRequestClient(unfilteredTransport)
+
+	return p, nil
+}
+
+func newRequestClient(transport *http.Transport) *http.Client {
+	return &http.Client{
 		// Timeout is deliberately unset: it covers the response body read, which would make
 		// it exactly the total budget the timeouts above rule out. Ending a transfer is the
 		// client's call.
-		Transport: p.requestTransport,
+		Transport: transport,
 		// Let the client handle any redirects.
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
 	}
-
-	return p, nil
 }
 
 // Start starts the proxy on the given address.
@@ -148,6 +179,7 @@ func (p *Proxy) Stop() error {
 	// Left alone, those connections and their read and write goroutines outlive the proxy
 	// until idleConnTimeout.
 	p.requestClient.CloseIdleConnections()
+	p.unfilteredClient.CloseIdleConnections()
 
 	if err != nil {
 		return fmt.Errorf("shut down server: %v", err)
@@ -180,20 +212,17 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		log.Printf("error finding request process: %v", err)
 	}
 
-	shouldProxy := true
-	if p.shouldProxy != nil && processInfo.PID != 0 {
-		shouldProxy = p.shouldProxy(processInfo.ExecutablePath)
-	}
+	shouldFilter := p.route == nil || p.route(processInfo.ExecutablePath) == routing.Filter
 
 	if r.Method == http.MethodConnect {
-		p.proxyConnect(w, r, processInfo, shouldProxy)
+		p.proxyConnect(w, r, processInfo, shouldFilter)
 	} else {
-		p.proxyHTTP(w, r, processInfo, shouldProxy)
+		p.proxyHTTP(w, r, processInfo, shouldFilter)
 	}
 }
 
 // proxyHTTP proxies the HTTP request to the remote server.
-func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo process.Info, shouldProxy bool) {
+func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo process.Info, shouldFilter bool) {
 	if p.isLocalEndpoint(r.URL.Hostname()) {
 		// Nothing references the local endpoint over plain HTTP; served anyway
 		// so the host behaves the same on both schemes.
@@ -201,14 +230,9 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		return
 	}
 
-	if shouldProxy {
-		filterResp, err := p.filter.HandleRequest(r, processInfo)
-		if err != nil {
-			log.Printf("error handling request for %q: %v", redacted.Redacted(r.URL), err)
-		}
-
-		if filterResp != nil {
-			filterResp.Write(w)
+	if shouldFilter {
+		if filterResp := p.filterRequest(r, processInfo); filterResp != nil {
+			writeResp(w, filterResp)
 			return
 		}
 	}
@@ -219,8 +243,13 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 		r.Header.Set("User-Agent", "")
 	}
 
+	dial, client := p.dial, p.requestClient
+	if !shouldFilter {
+		dial, client = p.netDialer.DialContext, p.unfilteredClient
+	}
+
 	if isWS(r) {
-		p.proxyWebsocket(w, r)
+		hijackAndTunnelWebsocket(w, r, dial)
 		return
 	}
 
@@ -260,7 +289,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 	}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), trace))
 
-	resp, err := p.requestClient.Do(r) // #nosec G704 -- this is a proxy; forwarding requests is its purpose
+	resp, err := client.Do(r) // #nosec G704 -- this is a proxy; forwarding requests is its purpose
 	roundTripMutex.Lock()
 	roundTripDone = true
 	roundTripMutex.Unlock()
@@ -273,7 +302,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 
 	removeHopHeaders(resp.Header)
 
-	if shouldProxy {
+	if shouldFilter {
 		if err := p.filter.HandleResponse(r, resp, processInfo); err != nil {
 			log.Printf("error handling response by filter: %v", err)
 			writeFilterError(w, r, err)
@@ -286,7 +315,7 @@ func (p *Proxy) proxyHTTP(w http.ResponseWriter, r *http.Request, processInfo pr
 
 // proxyConnect proxies the initial CONNECT and subsequent data between the
 // client and the remote server.
-func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, processInfo process.Info, shouldProxy bool) {
+func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, processInfo process.Info, shouldFilter bool) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
 		log.Fatal("http server does not support hijacking")
@@ -312,15 +341,15 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	// restart.
 	isLocal := p.isLocalEndpoint(host)
 
-	if !isLocal && !shouldProxy {
-		p.tunnel(clientConn, connReq)
+	if !isLocal && !shouldFilter {
+		tunnel(clientConn, connReq, p.netDialer.DialContext)
 		return
 	}
 
 	if !isLocal && (!p.shouldMITM(host) || net.ParseIP(host) != nil) {
 		// TODO: implement upstream certificate sniffing
 		// https://docs.mitmproxy.org/stable/concepts-howmitmproxyworks/#complication-1-whats-the-remote-hostname
-		p.tunnel(clientConn, connReq)
+		tunnel(clientConn, connReq, p.dial)
 		return
 	}
 
@@ -413,11 +442,7 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 		req.Close = false
 
 		// Filter request, before upgrading to websockets, to match/block wss:// handshake
-		filterResp, err := p.filter.HandleRequest(req, processInfo)
-		if err != nil {
-			log.Printf("handling request for %q: %v", redacted.Redacted(req.URL), err)
-		}
-		if filterResp != nil {
+		if filterResp := p.filterRequest(req, processInfo); filterResp != nil {
 			writeResp(w, filterResp)
 			if filterResp.Body != nil {
 				filterResp.Body.Close()
@@ -505,6 +530,20 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 	})
 }
 
+// filterRequest returns the response to send instead of forwarding req: the filter's
+// own, or a block for a target in the CNAME chain of req's host. It returns nil if req
+// should be forwarded.
+func (p *Proxy) filterRequest(req *http.Request, processInfo process.Info) *http.Response {
+	resp, err := p.filter.HandleRequest(req, processInfo)
+	if err != nil {
+		log.Printf("handling request for %q: %v", redacted.Redacted(req.URL), err)
+	}
+	if resp != nil || p.cnames == nil {
+		return resp
+	}
+	return p.filter.HandleCNAMEs(req, func() []string { return p.cnames(req.Context(), req.URL.Hostname()) }, processInfo)
+}
+
 // isLocalEndpoint reports whether host names the proxy's own local endpoint.
 func (p *Proxy) isLocalEndpoint(host string) bool {
 	return p.localHandler != nil && strings.EqualFold(host, p.localHost)
@@ -533,9 +572,9 @@ func (p *Proxy) addTransparentHost(host string) {
 }
 
 // tunnel tunnels the connection between the client and the remote server
-// without inspecting the traffic.
-func (p *Proxy) tunnel(w net.Conn, r *http.Request) {
-	remoteConn, err := p.netDialer.DialContext(r.Context(), "tcp", r.Host) // #nosec G704 -- this is a proxy; forwarding connections is its purpose
+// without inspecting the traffic, dialing the server with dial.
+func tunnel(w net.Conn, r *http.Request, dial func(ctx context.Context, network, addr string) (net.Conn, error)) {
+	remoteConn, err := dial(r.Context(), "tcp", r.Host) // #nosec G704 -- this is a proxy; forwarding connections is its purpose
 	if err != nil {
 		log.Printf("dialing remote(%s): %v", redacted.Redacted(r.Host), err)
 		w.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
@@ -550,6 +589,14 @@ func (p *Proxy) tunnel(w net.Conn, r *http.Request) {
 
 	linkBidirectionalTunnel(w, remoteConn)
 }
+
+// copyBufPool holds the buffers writeResp copies bodies with. io.Copy would
+// allocate one per response, unless the writer has ReadFrom, which HTTP/2's
+// ResponseWriter and flushWriter don't.
+var copyBufPool = sync.Pool{New: func() any {
+	b := make([]byte, 32<<10)
+	return &b
+}}
 
 // writeResp writes the response (status code, headers, and body) to the ResponseWriter.
 //
@@ -581,7 +628,12 @@ func writeResp(w http.ResponseWriter, resp *http.Response) {
 			rc := http.NewResponseController(w)
 			dst = &flushWriter{w: w, flush: rc.Flush}
 		}
-		_, err := io.Copy(dst, resp.Body)
+		bufp := copyBufPool.Get().(*[]byte)
+		_, err := io.CopyBuffer(dst, resp.Body, *bufp)
+		// The buffer is safe to reuse after a failed Write too. The HTTP/2 server encodes DATA
+		// frames on the goroutine that closes streams, so it can't read the buffer once Write
+		// has returned (go.dev/issue/58446).
+		copyBufPool.Put(bufp)
 		// Close the body before reading trailers;
 		// resp.Trailer is only populated after the body is fully consumed and closed.
 		resp.Body.Close()
@@ -612,20 +664,40 @@ func writeResp(w http.ResponseWriter, resp *http.Response) {
 	}
 }
 
-func linkBidirectionalTunnel(src, dst io.ReadWriter) {
-	doneC := make(chan struct{}, 2)
-	go tunnelConn(src, dst, doneC)
-	go tunnelConn(dst, src, doneC)
-	<-doneC
-	<-doneC
+// linkBidirectionalTunnel copies between a and b in both directions until both end.
+// When one direction ends cleanly, it passes the EOF on with CloseWrite and keeps
+// copying the other, so each side can still read everything the other sent. When either
+// fails, it closes both: a browser waiting on a dead upstream sends nothing, so the copy
+// from it would otherwise block until the browser gives up.
+//
+// A dead upstream never acknowledges an EOF passed on to it, so a tunnel whose client has
+// left lasts until the kernel stops retransmitting the FIN. Keep-alive doesn't run while
+// the FIN is unacknowledged.
+//
+// The caller closes a and b afterwards.
+func linkBidirectionalTunnel(a, b net.Conn) {
+	halfClosed := make(chan bool, 2)
+	go tunnelConn(a, b, halfClosed)
+	go tunnelConn(b, a, halfClosed)
+	if !<-halfClosed {
+		a.Close()
+		b.Close()
+	}
+	<-halfClosed
 }
 
-// tunnelConn tunnels the data between src and dst.
-func tunnelConn(dst io.Writer, src io.Reader, done chan<- struct{}) {
-	if _, err := io.Copy(dst, src); err != nil && !isCloseable(err) {
-		log.Printf("copying: %v", err)
+// tunnelConn copies from src to dst, then reports whether it passed src's EOF on to dst.
+func tunnelConn(dst, src net.Conn, halfClosed chan<- bool) {
+	_, err := io.Copy(dst, src)
+	if err != nil {
+		if !isCloseable(err) {
+			log.Printf("copying: %v", err)
+		}
+		halfClosed <- false
+		return
 	}
-	done <- struct{}{}
+	cw, ok := dst.(interface{ CloseWrite() error })
+	halfClosed <- (ok && cw.CloseWrite() == nil)
 }
 
 // headerContains returns true if the named header contains the given value
@@ -651,6 +723,9 @@ func isTLSError(err error) bool {
 // can be closed.
 func isCloseable(err error) (ok bool) {
 	if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+		return true
+	}
+	if errors.Is(err, net.ErrClosed) {
 		return true
 	}
 

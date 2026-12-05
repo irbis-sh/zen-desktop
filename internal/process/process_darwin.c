@@ -5,6 +5,8 @@
 #include <errno.h>
 #include <arpa/inet.h>
 #include <libproc.h>
+#include <dlfcn.h>
+#include <pthread.h>
 
 #define PIDS_INCR           (sizeof(int) * 32)
 #define LIST_PIDS_RETRY_CNT 10
@@ -149,4 +151,22 @@ int find_process_name_by_pid(pid_t pid, char *buf, size_t buflen) {
 	int ret = proc_name(pid, buf, (uint32_t)buflen);
 	if (ret <= 0) return -errno;
 	return 0;
+}
+
+// responsibility_get_pid_responsible_for_pid is private, and a macOS release may
+// remove it. It is looked up at run time so that Zen still starts without it:
+// a direct reference would stop the app from launching.
+static pid_t (*responsible_pid_fn)(pid_t);
+static pthread_once_t responsible_pid_once = PTHREAD_ONCE_INIT;
+
+static void load_responsible_pid_fn(void) {
+	responsible_pid_fn = (pid_t (*)(pid_t))dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
+}
+
+// find_responsible_pid returns the PID that macOS holds responsible for pid.
+// Returns: the PID, -1 if the lookup fails, -ENOSYS if the function is unavailable.
+int find_responsible_pid(pid_t pid) {
+	pthread_once(&responsible_pid_once, load_responsible_pid_fn);
+	if (!responsible_pid_fn) return -ENOSYS;
+	return responsible_pid_fn(pid);
 }

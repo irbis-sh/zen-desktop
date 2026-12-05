@@ -18,6 +18,10 @@ export function GetCAInstalled() {
   return window['go']['config']['Config']['GetCAInstalled']();
 }
 
+export function GetDNS() {
+  return window['go']['config']['Config']['GetDNS']();
+}
+
 export function GetFilterLists() {
   return window['go']['config']['Config']['GetFilterLists']();
 }
@@ -80,6 +84,18 @@ export function RunMigrations() {
 
 export function SetCAInstalled(arg1) {
   return window['go']['config']['Config']['SetCAInstalled'](arg1);
+}
+
+export function SetDNSCustomURL(arg1) {
+  return window['go']['config']['Config']['SetDNSCustomURL'](arg1);
+}
+
+export function SetDNSServer(arg1) {
+  return window['go']['config']['Config']['SetDNSServer'](arg1);
+}
+
+export function SetDNSSystemDomains(arg1) {
+  return window['go']['config']['Config']['SetDNSSystemDomains'](arg1);
 }
 
 export function SetIgnoredHosts(arg1) {

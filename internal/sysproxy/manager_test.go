@@ -1,11 +1,15 @@
 package sysproxy
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"testing"
+
+	"github.com/irbis-sh/zen-desktop/internal/routing"
 )
 
 // These tests bind real ports and are deliberately not parallel: parallel runs
@@ -17,7 +21,7 @@ func TestClearClosesServerOnUnsupportedDE(t *testing.T) {
 	m := newTestManager(port)
 	m.unsetSystemProxy = func() error { return ErrUnsupportedDesktopEnvironment }
 
-	if err := m.Set(1234, nil, allowAll); err != nil {
+	if err := m.Set(1234, nil, filterAll); err != nil {
 		t.Fatalf("first Set: %v", err)
 	}
 
@@ -31,30 +35,30 @@ func TestClearClosesServerOnUnsupportedDE(t *testing.T) {
 	assertPortFree(t, port)
 
 	// The regression: a second Set on the same fixed port must succeed.
-	if err := m.Set(1234, nil, allowAll); err != nil {
+	if err := m.Set(1234, nil, filterAll); err != nil {
 		t.Fatalf("second Set on the same port: %v", err)
 	}
 	t.Cleanup(func() { m.Clear() })
-	assertPACServed(t, port)
+	getPAC(t, port)
 }
 
 func TestSetOnOccupiedPortKeepsPreviousServer(t *testing.T) {
 	port := freePort(t)
 	m := newTestManager(port)
-	if err := m.Set(1234, nil, allowAll); err != nil {
+	if err := m.Set(1234, nil, filterAll); err != nil {
 		t.Fatalf("first Set: %v", err)
 	}
 	t.Cleanup(func() { m.Clear() })
 	previous := m.server
 
 	// The port is now held by the manager's own server.
-	if err := m.Set(1234, nil, allowAll); err == nil {
+	if err := m.Set(1234, nil, filterAll); err == nil {
 		t.Fatal("second Set on the occupied port succeeded, want error")
 	}
 	if m.server != previous {
 		t.Fatal("m.server was replaced by a failed Set")
 	}
-	assertPACServed(t, port)
+	getPAC(t, port)
 }
 
 func TestSetClosesServerOnSystemProxyFailure(t *testing.T) {
@@ -64,7 +68,7 @@ func TestSetClosesServerOnSystemProxyFailure(t *testing.T) {
 	unsetCalled := false
 	m.unsetSystemProxy = func() error { unsetCalled = true; return nil }
 
-	if err := m.Set(1234, nil, allowAll); err == nil {
+	if err := m.Set(1234, nil, filterAll); err == nil {
 		t.Fatal("Set succeeded, want error")
 	}
 	if m.server != nil || m.listener != nil {
@@ -76,7 +80,7 @@ func TestSetClosesServerOnSystemProxyFailure(t *testing.T) {
 	assertPortFree(t, port)
 
 	m.setSystemProxy = func(string) error { return nil }
-	if err := m.Set(1234, nil, allowAll); err != nil {
+	if err := m.Set(1234, nil, filterAll); err != nil {
 		t.Fatalf("Set after failed Set: %v", err)
 	}
 	t.Cleanup(func() { m.Clear() })
@@ -89,7 +93,7 @@ func TestSetKeepsServerOnUnsupportedDE(t *testing.T) {
 	unsetCalled := false
 	m.unsetSystemProxy = func() error { unsetCalled = true; return nil }
 
-	err := m.Set(1234, nil, allowAll)
+	err := m.Set(1234, nil, filterAll)
 	if !errors.Is(err, ErrUnsupportedDesktopEnvironment) {
 		t.Fatalf("Set error = %v, want ErrUnsupportedDesktopEnvironment", err)
 	}
@@ -100,7 +104,7 @@ func TestSetKeepsServerOnUnsupportedDE(t *testing.T) {
 	if m.server == nil {
 		t.Fatal("m.server nil: the PAC server must stay up for manual browser configuration")
 	}
-	assertPACServed(t, port)
+	getPAC(t, port)
 }
 
 func TestClearRetriesFailedUnset(t *testing.T) {
@@ -114,7 +118,7 @@ func TestClearRetriesFailedUnset(t *testing.T) {
 		return nil
 	}
 
-	if err := m.Set(1234, nil, allowAll); err != nil {
+	if err := m.Set(1234, nil, filterAll); err != nil {
 		t.Fatalf("Set: %v", err)
 	}
 	if err := m.Clear(); err == nil {
@@ -135,7 +139,35 @@ func TestClearRetriesFailedUnset(t *testing.T) {
 	}
 }
 
-func allowAll(string) bool { return true }
+func TestPACForRoute(t *testing.T) {
+	tests := []struct {
+		name       string
+		route      routing.Route
+		wantDirect bool
+	}{
+		{"filter", routing.Filter, false},
+		{"tunnel", routing.Tunnel, false},
+		{"direct", routing.Direct, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			port := freePort(t)
+			m := newTestManager(port)
+			if err := m.Set(1234, nil, func(string) routing.Route { return tt.route }); err != nil {
+				t.Fatalf("Set: %v", err)
+			}
+			defer m.Clear()
+
+			body := getPAC(t, port)
+			if gotDirect := bytes.Equal(body, directPAC); gotDirect != tt.wantDirect {
+				t.Errorf("served direct PAC = %v, want %v", gotDirect, tt.wantDirect)
+			}
+		})
+	}
+}
+
+func filterAll(string) routing.Route { return routing.Filter }
 
 // newTestManager returns a Manager whose platform functions succeed without touching the OS.
 func newTestManager(pacPort int) *Manager {
@@ -168,14 +200,19 @@ func assertPortFree(t *testing.T, port int) {
 	l.Close()
 }
 
-func assertPACServed(t *testing.T, port int) {
+func getPAC(t *testing.T, port int) []byte {
 	t.Helper()
 	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/proxy.pac", port))
 	if err != nil {
 		t.Fatalf("GET proxy.pac: %v", err)
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET proxy.pac status = %d, want 200", resp.StatusCode)
 	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read proxy.pac: %v", err)
+	}
+	return body
 }

@@ -68,6 +68,11 @@ sis.redsys.es
 payu.com
 pay.amazon.com
 klarna.com
+checkout.com
+payment.airastana.com
+commonpay.ajet.com
+mollie.com
+worldpay.com
 
 # Messengers
 whatsapp.net
@@ -111,7 +116,6 @@ workos.com
 zitadel.com
 stytch.com
 bunny.net
-dash.irbis.sh
 
 # OpenAI from here: https://help.openai.com/en/articles/9247338-network-recommendations-for-chatgpt-errors-on-web-and-apps
 ios.chat.openai.com

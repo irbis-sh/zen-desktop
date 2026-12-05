@@ -3,7 +3,6 @@ package rulemodifiers
 import (
 	"net/http"
 	"net/url"
-	"regexp"
 	"testing"
 )
 
@@ -40,6 +39,10 @@ func TestDomainModifier(t *testing.T) {
 		{"Multiple inverted domains - match", "domain=~example.com|~example.org", "http://example.net/", true},
 		{"Multiple inverted domains - no match com", "domain=~example.com|~example.org", "http://example.com/", false},
 		{"Multiple inverted domains - no match org", "domain=~example.com|~example.org", "http://example.org/", false},
+		{"Unparsable Referer - no match", "domain=example.com", "https://example.com:abc/", false},
+		{"Unparsable Referer - no inverted match", "domain=~example.com", "https://example.com:abc/", false},
+		{"Referer without scheme - no match", "domain=example.com", "example.com/page", false},
+		{"Referer without scheme - inverted match", "domain=~example.com", "example.com/page", true},
 	}
 
 	for _, tt := range tests {
@@ -47,7 +50,7 @@ func TestDomainModifier(t *testing.T) {
 			t.Parallel()
 			m := newDomainModifier(t, tt.modifier)
 			req := newRequestWithReferer(tt.referer)
-			if got := m.ShouldMatchReq(req); got != tt.shouldMatch {
+			if got := m.ShouldMatchReq(NewRequest(req)); got != tt.shouldMatch {
 				t.Errorf("domainModifier{%s}.ShouldMatchReq(%s) = %v, want %v", tt.modifier, tt.referer, got, tt.shouldMatch)
 			}
 		})
@@ -66,7 +69,7 @@ func TestDomainModifier(t *testing.T) {
 		}
 
 		want := true
-		if got := m.ShouldMatchReq(reqWithoutReferer); got != want {
+		if got := m.ShouldMatchReq(NewRequest(reqWithoutReferer)); got != want {
 			t.Errorf("domainModifier{%s}.ShouldMatchReq() = %v, want %v", modifier, got, want)
 		}
 	})
@@ -101,156 +104,10 @@ func TestDomainModifier(t *testing.T) {
 		}
 
 		want := false
-		got := m.ShouldMatchReq(req)
+		got := m.ShouldMatchReq(NewRequest(req))
 
 		if got != want {
 			t.Errorf("domainModifier{%q}.ShouldMatchReq() = %v, want %v", modifier, got, want)
-		}
-	})
-
-	t.Run("Cancels", func(t *testing.T) {
-		t.Parallel()
-
-		tests := []struct {
-			name string
-			a    DomainModifier
-			b    DomainModifier
-			want bool
-		}{
-			{
-				"Should cancel - empty modifiers",
-				DomainModifier{},
-				DomainModifier{},
-				true,
-			},
-			{
-				"Should cancel - different order of entries",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-						{regular: "reg2", tld: "top2", regexp: regexp.MustCompile("2")},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg2", tld: "top2", regexp: regexp.MustCompile("2")},
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				true,
-			},
-			{
-				"Should cancel - regex is nil",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: nil},
-						{regular: "reg2", tld: "top2", regexp: nil},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg2", tld: "top2", regexp: nil},
-						{regular: "reg1", tld: "top1", regexp: nil},
-					},
-					inverted: true,
-				},
-				true,
-			},
-			{
-				"Should not cancel - Different regular values",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg2", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - Different TLD values",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top2", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - Different regex patterns",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("2")},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - Different inverted value",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: false,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - One of regexes is nil",
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg1", tld: "top1", regexp: regexp.MustCompile("1")},
-						{regular: "reg2", tld: "top2", regexp: regexp.MustCompile("2")},
-					},
-					inverted: true,
-				},
-				DomainModifier{
-					entries: []domainModifierEntry{
-						{regular: "reg2", tld: "top2", regexp: nil},
-						{regular: "reg1", tld: "top1", regexp: nil},
-					},
-					inverted: true,
-				},
-				false,
-			},
-		}
-
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
-				got := tt.a.Cancels(&tt.b)
-				if got != tt.want {
-					t.Errorf("domainModifier.Cancels() = %t, want %t", got, tt.want)
-				}
-			})
 		}
 	})
 }
@@ -266,8 +123,40 @@ func newDomainModifier(t *testing.T, domain string) DomainModifier {
 
 func newRequestWithReferer(referer string) *http.Request {
 	return &http.Request{
+		URL: &url.URL{Scheme: "https", Host: "cdn.example.net"},
 		Header: http.Header{
 			"Referer": []string{referer},
 		},
 	}
+}
+
+func TestDomainModifierShouldMatchRes(t *testing.T) {
+	t.Parallel()
+
+	m := newDomainModifier(t, "domain=example.com")
+	res := &http.Response{
+		Request: &http.Request{
+			URL: &url.URL{Scheme: "https", Host: "example.com"},
+		},
+	}
+	if !m.ShouldMatchRes(res) {
+		t.Error("domainModifier.ShouldMatchRes(res) = false, want true")
+	}
+
+	res.Request.URL.Host = "other.com"
+	if m.ShouldMatchRes(res) {
+		t.Error("domainModifier.ShouldMatchRes(res) = true, want false")
+	}
+
+	// inverted
+	inv := newDomainModifier(t, "domain=~example.com")
+	res.Request.URL.Host = "example.com"
+	if inv.ShouldMatchRes(res) {
+		t.Error("inverted domainModifier.ShouldMatchRes(res) = true, want false")
+	}
+	res.Request.URL.Host = "other.com"
+	if !inv.ShouldMatchRes(res) {
+		t.Error("inverted domainModifier.ShouldMatchRes(res) = false, want true")
+	}
+
 }

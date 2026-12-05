@@ -4,7 +4,8 @@ import (
 	"net/http"
 )
 
-// https://adguard.com/kb/general/ad-filtering/create-own-filters/#third-party-modifier
+// ThirdPartyModifier implements the third-party modifier:
+// https://docs.irbis.sh/docs/zen/reference/filter-list-syntax/network-rules/#third-party
 type ThirdPartyModifier struct {
 	inverted bool
 }
@@ -18,7 +19,10 @@ func (m *ThirdPartyModifier) Parse(modifier string) error {
 	return nil
 }
 
-func (m *ThirdPartyModifier) ShouldMatchReq(req *http.Request) bool {
+func (m *ThirdPartyModifier) ShouldMatchReq(req Request) bool {
+	if req.thirdParty {
+		return !m.inverted
+	}
 	// https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site
 	switch req.Header.Get("Sec-Fetch-Site") {
 	case "cross-site":
@@ -30,15 +34,12 @@ func (m *ThirdPartyModifier) ShouldMatchReq(req *http.Request) bool {
 	}
 }
 
-func (m *ThirdPartyModifier) ShouldMatchRes(_ *http.Response) bool {
-	return false
-}
-
-func (m *ThirdPartyModifier) Cancels(modifier Modifier) bool {
-	other, ok := modifier.(*ThirdPartyModifier)
-	if !ok {
+// ShouldMatchRes reports whether m matches res.
+func (m *ThirdPartyModifier) ShouldMatchRes(res *http.Response) bool {
+	if res.Request == nil {
 		return false
 	}
-
-	return m.inverted == other.inverted
+	// Reuse the request-side logic so response matching stays in sync with
+	// request matching.
+	return m.ShouldMatchReq(NewRequest(res.Request))
 }

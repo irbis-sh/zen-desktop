@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "添加应用",
-    "allowlistMode": "仅代理选中的应用",
-    "blocklistMode": "代理除选中项以外的所有应用",
-    "description": "选择哪些应用应使用 Zen 的代理。",
-    "emptyAllowlistWarning": "未选择任何应用。所有流量都将绕过 Zen。",
+    "allowlistMode": "仅过滤选中的应用",
+    "blocklistMode": "过滤除选中项以外的所有应用",
+    "description": "选择 Zen 要过滤哪些应用。",
+    "emptyAllowlistWarning": "未选择任何应用。Zen 将不会过滤任何流量。",
     "label": "应用路由",
     "removeApp": "移除应用",
     "saveError": "保存应用路由设置失败：{{error}}",
@@ -46,7 +46,30 @@
     "addList": "添加过滤列表",
     "trustedListsWarning": "受信任列表可以使用强大的拦截功能，例如 <code>trusted-</code> 脚本片段和 JavaScript 规则，但<strong>若被恶意方劫持，可能会破坏隐私和安全</strong>。仅对您信任的来源启用此选项。"
   },
+  "dnsSettings": {
+    "custom": "自定义",
+    "customURLInvalid": "请输入以 https:// 开头的网址",
+    "customURLLabel": "服务器网址",
+    "description": "选择一个服务器，使用 DNS-over-HTTPS 加密 DNS 查询。",
+    "label": "加密 DNS",
+    "off": "关闭",
+    "saveError": "保存 DNS 设置失败：{{error}}",
+    "statusFailing": "加密 DNS 无法正常工作。Zen 暂时改用系统 DNS。",
+    "statusNoIPv4": "这台电脑没有 IPv4 连接，因此 Zen 正在使用系统 DNS。",
+    "statusVPN": "DNS 由 VPN 或其他 DNS 应用处理，因此 Zen 正在使用系统 DNS。",
+    "systemDomainsDescription": "仅在公司、学校或局域网内的网站无法打开时才需要填写。您的网络或 VPN 指定的域名已在使用系统 DNS。",
+    "systemDomainsHelper": "每行一个域名。",
+    "systemDomainsLabel": "使用系统 DNS 的域名"
+  },
+  "dnsStatusBar": {
+    "close": "关闭",
+    "failing": "加密 DNS 无法正常工作，正在使用系统 DNS。",
+    "open": "打开 DNS 设置"
+  },
   "donate": "捐赠",
+  "errorBoundary": {
+    "errorMessage": "意外错误：{{error}}"
+  },
   "exportDebugDataButton": {
     "error": "导出调试数据失败：{{error}}",
     "label": "导出调试数据",
@@ -143,7 +166,8 @@
     "request": "请求",
     "rule": "规则",
     "rules": "规则",
-    "url": "网址"
+    "url": "网址",
+    "via": "经由"
   },
   "rules": {
     "help": "帮助",
@@ -190,7 +214,8 @@
     },
     "sections": {
       "advanced": "高级",
-      "app": "应用"
+      "app": "应用",
+      "dns": "DNS"
     },
     "theme": {
       "chooseTheme": "选择主题",

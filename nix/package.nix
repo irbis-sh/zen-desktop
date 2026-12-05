@@ -37,7 +37,7 @@ let
     '';
   };
 in
-# go.mod pins go 1.27.1, and nixpkgs sets GOTOOLCHAIN=local with no network to
+# go.mod pins go 1.27.3, and nixpkgs sets GOTOOLCHAIN=local with no network to
 # auto-download a newer toolchain - pin the compiler rather than rely on the
 # default go being recent enough (it may not be for overlay consumers).
 (buildGoModule.override { go = go_1_27; }) {
@@ -50,7 +50,7 @@ in
   # go.mod would change the hash without touching go.mod or go.sum, and the
   # Nix workflow would not catch it.
   proxyVendor = true;
-  vendorHash = "sha256-cUjwviF5gajpFeJ+1/itwXoQBMLhPGjOfJDkYrpuwyI=";
+  vendorHash = "sha256-1TqQFirpiUG3XdB0JuGkQSo+STzum0q2uZ5yl6D72TQ=";
 
   nativeBuildInputs = [
     pkg-config

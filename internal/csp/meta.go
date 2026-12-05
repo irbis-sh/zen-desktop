@@ -16,7 +16,7 @@ func patchMetaCSPsBatch(res *http.Response, operations []PatchOperation) error {
 		return nil
 	}
 
-	err := httprewrite.StreamRewrite(res, func(src io.ReadCloser, dst *io.PipeWriter) {
+	err := httprewrite.StreamRewriteHTML(res, func(src io.ReadCloser, dst *io.PipeWriter) {
 		defer src.Close()
 
 		z := html.NewTokenizer(src)
@@ -30,6 +30,17 @@ func patchMetaCSPsBatch(res *http.Response, operations []PatchOperation) error {
 			case html.StartTagToken, html.SelfClosingTagToken:
 				raw := append([]byte{}, z.Raw()...) // z.Token() modifies the underlying buffer, so we need to make a copy
 				tok := z.Token()
+
+				if tok.DataAtom == atom.Body {
+					// Browsers apply a CSP <meta> only in <head>, including one between </head> and <body>,
+					// which they move back into <head>. So stop at <body>, not </head>, and copy the rest of
+					// the page without tokenising it.
+					dst.Write(raw)
+					dst.Write(z.Buffered())
+					_, err := io.Copy(dst, src)
+					dst.CloseWithError(err)
+					return
+				}
 
 				if tok.DataAtom != atom.Meta {
 					dst.Write(raw)

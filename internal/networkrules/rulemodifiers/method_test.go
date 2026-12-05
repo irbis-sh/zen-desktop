@@ -2,6 +2,7 @@ package rulemodifiers
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 )
 
@@ -16,7 +17,7 @@ func TestMethodModifier(t *testing.T) {
 		req := http.Request{
 			Method: "GET",
 		}
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=GET should match a GET request")
 		}
 	})
@@ -29,7 +30,7 @@ func TestMethodModifier(t *testing.T) {
 		req := http.Request{
 			Method: "GET",
 		}
-		if m.ShouldMatchReq(&req) {
+		if m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=~GET should not match a GET request")
 		}
 	})
@@ -42,7 +43,7 @@ func TestMethodModifier(t *testing.T) {
 		req := http.Request{
 			Method: "GET",
 		}
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=get should match a GET request")
 		}
 	})
@@ -56,17 +57,17 @@ func TestMethodModifier(t *testing.T) {
 		req := http.Request{
 			Method: "GET",
 		}
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=GET|POST should match a GET request")
 		}
 
 		req.Method = "POST"
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=GET|POST should match a POST request")
 		}
 
 		req.Method = "HEAD"
-		if m.ShouldMatchReq(&req) {
+		if m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=GET|POST should not match a HEAD request")
 		}
 	})
@@ -80,22 +81,22 @@ func TestMethodModifier(t *testing.T) {
 		req := http.Request{
 			Method: "GET",
 		}
-		if m.ShouldMatchReq(&req) {
+		if m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=~GET|~POST should not match a GET request")
 		}
 
 		req.Method = "POST"
-		if m.ShouldMatchReq(&req) {
+		if m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=~GET|~POST should not match a POST request")
 		}
 
 		req.Method = "HEAD"
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=~GET|~POST should match a HEAD request")
 		}
 
 		req.Method = "PUT"
-		if !m.ShouldMatchReq(&req) {
+		if !m.ShouldMatchReq(Request{Request: &req}) {
 			t.Error("method=~GET|~POST should match a PUT request")
 		}
 	})
@@ -113,150 +114,35 @@ func TestMethodModifier(t *testing.T) {
 			t.Error("method=~GET|POST should return an error")
 		}
 	})
+}
 
-	t.Run("cancels", func(t *testing.T) {
-		t.Parallel()
+func TestMethodModifierShouldMatchRes(t *testing.T) {
+	t.Parallel()
 
-		tests := []struct {
-			name string
-			a    MethodModifier
-			b    MethodModifier
-			want bool
-		}{
-			{
-				"Should cancel - identical modifiers",
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				true,
-			},
-			{
-				"Should cancel - identical modifiers",
-				MethodModifier{},
-				MethodModifier{},
-				true,
-			},
-			{
-				"Should cancel - identical methods but different order",
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "POST"},
-						{method: "GET"},
-					},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				true,
-			},
-			{
-				"Should not cancel - different method entries",
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "PUT"},
-						{method: "DELETE"},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - different inverted flag",
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: false,
-				},
-				false,
-			},
-			{
-				"Should not cancel - one has extra method",
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-					},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-						{method: "POST"},
-						{method: "DELETE"},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should not cancel - one is empty",
-				MethodModifier{
-					entries:  []methodModifierEntry{},
-					inverted: true,
-				},
-				MethodModifier{
-					entries: []methodModifierEntry{
-						{method: "GET"},
-					},
-					inverted: true,
-				},
-				false,
-			},
-			{
-				"Should cancel - both are empty",
-				MethodModifier{
-					entries:  []methodModifierEntry{},
-					inverted: true,
-				},
-				MethodModifier{
-					entries:  []methodModifierEntry{},
-					inverted: true,
-				},
-				true,
-			},
-		}
+	m := MethodModifier{}
+	if err := m.Parse("method=GET"); err != nil {
+		t.Fatal(err)
+	}
+	res := &http.Response{Request: &http.Request{Method: "GET", URL: &url.URL{Scheme: "https", Host: "example.com"}}}
+	if !m.ShouldMatchRes(res) {
+		t.Error("MethodModifier.ShouldMatchRes(res) = false, want true")
+	}
+	res.Request.Method = "POST"
+	if m.ShouldMatchRes(res) {
+		t.Error("MethodModifier.ShouldMatchRes(res) = true, want false")
+	}
 
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				t.Parallel()
+	inv := MethodModifier{}
+	if err := inv.Parse("method=~GET"); err != nil {
+		t.Fatal(err)
+	}
+	res.Request.Method = "GET"
+	if inv.ShouldMatchRes(res) {
+		t.Error("inverted MethodModifier.ShouldMatchRes(res) = true, want false")
+	}
+	res.Request.Method = "POST"
+	if !inv.ShouldMatchRes(res) {
+		t.Error("inverted MethodModifier.ShouldMatchRes(res) = false, want true")
+	}
 
-				result := tt.a.Cancels(&tt.b)
-				if result != tt.want {
-					t.Errorf("MethodModifier.Cancels() = %t, want %t", result, tt.want)
-				}
-			})
-		}
-	})
 }

@@ -14,6 +14,7 @@
 There is, simply, no way, to ignore privacy. Because a citizenry’s freedoms are interdependent, to surrender your own privacy is really to surrender everyone’s.
 
 Edward Snowden, Permanent Record
+
 </blockquote>
 
 ![GitHub License](https://img.shields.io/github/license/irbis-sh/zen-desktop)
@@ -54,10 +55,10 @@ Unsure which version to download? Learn at [Apple's website](https://support.app
 
 #### 🍺 Homebrew
 
-Zen is available via [Homebrew](https://formulae.brew.sh/cask/zen-privacy) for both Intel and Apple Silicon. To install it, run:
+Zen is available via [Homebrew](https://formulae.brew.sh/cask/irbis-zen) for both Intel and Apple Silicon. To install it, run:
 
 ```bash
-brew install --cask zen-privacy
+brew install --cask irbis-zen
 ```
 
 ### Linux
@@ -126,7 +127,7 @@ Follow the [getting started guide](docs/index.md#getting-started) to begin worki
 
 ## Contributing
 
-Zen needs your help! You can report bugs, suggest and implement features, improve the codebase, or help translate Zen into your language. Please refer to the [Contributing Guidelines](CONTRIBUTING.md) for more information.
+Zen needs your help! You can report bugs, suggest and implement features, improve the codebase, or help translate Zen into your language. Please refer to the [Contributing Guidelines](CONTRIBUTING.md) for more information. For other ways to help, such as spreading the word or donating, see [docs.irbis.sh/contribute](https://docs.irbis.sh/contribute/).
 
 ## Special Thanks
 
@@ -134,12 +135,12 @@ Zen exists thanks to the support of many incredible people and organizations, in
 
 - Our contributors
   <a href="https://github.com/irbis-sh/zen-desktop/graphs/contributors">
-  <img src="https://opencollective.com/zen-privacy/contributors.svg?width=890&button=false" alt="Avatars of all GitHub contributors to Zen" />
+  <img src="https://opencollective.com/irbis-sh/contributors.svg?width=890&button=false" alt="Avatars of all GitHub contributors to Zen" />
   </a>
 
 - Our sponsors
-  <a href="https://opencollective.com/zen-privacy#backers" target="_blank" rel="noreferrer noopener">
-  <img src="https://opencollective.com/zen-privacy/backers.svg?width=890&button=false" alt="Avatars of all backers of Zen on Open Collective" />
+  <a href="https://opencollective.com/irbis-sh#backers" target="_blank" rel="noreferrer noopener">
+  <img src="https://opencollective.com/irbis-sh/backers.svg?width=890&button=false" alt="Avatars of all backers of Zen on Open Collective" />
   </a>
 
 - [SignPath](https://signpath.io) and [SignPath Foundation](https://signpath.org/), who generously provide a free Windows certificate and code signing

@@ -1,238 +1,163 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
-	"runtime"
-	"strings"
+	"slices"
 	"testing"
-
-	"github.com/irbis-sh/zen-desktop/internal/constants"
 )
 
-func TestMigrationV0220RemovesStaleAntiAdblockList(t *testing.T) {
-	prevConfigDir := ConfigDir
-	ConfigDir = t.TempDir()
-	t.Cleanup(func() {
-		ConfigDir = prevConfigDir
-	})
-
-	const removedURL = "https://raw.githubusercontent.com/olegwukr/polish-privacy-filters/master/anti-adblock.txt"
-	const keepURL = "https://example.com/keep.txt"
-
-	c := &Config{}
-	c.Filter.FilterLists = []FilterList{
-		{URL: keepURL},
-		{URL: removedURL},
-		{URL: removedURL},
-	}
-
-	var m *migration
-	for i := range migrations {
-		if migrations[i].version == "v0.22.0" {
-			m = &migrations[i]
-			break
-		}
-	}
-	if m == nil {
-		t.Fatal("v0.22.0 migration not found")
-	}
-
-	if err := m.fn(c); err != nil {
-		t.Fatalf("run migration: %v", err)
-	}
-
-	if len(c.Filter.FilterLists) != 1 {
-		t.Fatalf("expected 1 list after migration, got %d", len(c.Filter.FilterLists))
-	}
-	if c.Filter.FilterLists[0].URL != keepURL {
-		t.Fatalf("unexpected list URL after migration: %s", c.Filter.FilterLists[0].URL)
-	}
-}
-
-func TestMigrationV0250MovesLinuxAutostartEntry(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("migration is a no-op outside linux")
-	}
-
-	m := findMigration(t, "v0.25.0")
-	desktopName := constants.AppName + "-autostart.desktop"
-
-	t.Run("moves legacy entry to autostart dir", func(t *testing.T) {
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
-
-		legacyPath := filepath.Join(configHome, desktopName)
-		if err := os.WriteFile(legacyPath, []byte("[Desktop Entry]"), 0644); err != nil {
-			t.Fatalf("write legacy entry: %v", err)
-		}
-
-		if err := m.fn(&Config{}); err != nil {
-			t.Fatalf("run migration: %v", err)
-		}
-
-		if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
-			t.Errorf("legacy entry still present: %v", err)
-		}
-		newPath := filepath.Join(configHome, "autostart", desktopName)
-		data, err := os.ReadFile(newPath)
-		if err != nil {
-			t.Fatalf("read entry at new location: %v", err)
-		}
-		if !strings.Contains(string(data), "Exec=") {
-			t.Errorf("entry at new location lacks an Exec line: %q", data)
-		}
-	})
-
-	t.Run("keeps existing entry at new location", func(t *testing.T) {
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
-
-		legacyPath := filepath.Join(configHome, desktopName)
-		if err := os.WriteFile(legacyPath, []byte("[Desktop Entry]"), 0644); err != nil {
-			t.Fatalf("write legacy entry: %v", err)
-		}
-		newPath := filepath.Join(configHome, "autostart", desktopName)
-		if err := os.MkdirAll(filepath.Dir(newPath), 0755); err != nil {
-			t.Fatalf("create autostart dir: %v", err)
-		}
-		const existing = "[Desktop Entry]\nExec=/opt/zen --start --hidden"
-		if err := os.WriteFile(newPath, []byte(existing), 0644); err != nil {
-			t.Fatalf("write entry at new location: %v", err)
-		}
-
-		if err := m.fn(&Config{}); err != nil {
-			t.Fatalf("run migration: %v", err)
-		}
-
-		if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
-			t.Errorf("legacy entry still present: %v", err)
-		}
-		data, err := os.ReadFile(newPath)
-		if err != nil {
-			t.Fatalf("read entry at new location: %v", err)
-		}
-		if string(data) != existing {
-			t.Errorf("entry at new location was modified: %q", data)
-		}
-	})
-
-	t.Run("removes legacy entry even if enable fails", func(t *testing.T) {
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
-
-		legacyPath := filepath.Join(configHome, desktopName)
-		if err := os.WriteFile(legacyPath, []byte("[Desktop Entry]"), 0644); err != nil {
-			t.Fatalf("write legacy entry: %v", err)
-		}
-		// A regular file at the autostart dir path makes Enable's MkdirAll fail.
-		if err := os.WriteFile(filepath.Join(configHome, "autostart"), nil, 0644); err != nil {
-			t.Fatalf("write autostart blocker file: %v", err)
-		}
-
-		if err := m.fn(&Config{}); err == nil {
-			t.Fatal("expected migration to return an error")
-		}
-
-		if _, err := os.Stat(legacyPath); !os.IsNotExist(err) {
-			t.Errorf("legacy entry still present: %v", err)
-		}
-	})
-
-	t.Run("no-op without legacy entry", func(t *testing.T) {
-		configHome := t.TempDir()
-		t.Setenv("XDG_CONFIG_HOME", configHome)
-
-		if err := m.fn(&Config{}); err != nil {
-			t.Fatalf("run migration: %v", err)
-		}
-
-		newPath := filepath.Join(configHome, "autostart", desktopName)
-		if _, err := os.Stat(newPath); !os.IsNotExist(err) {
-			t.Errorf("entry unexpectedly created at new location: %v", err)
-		}
-	})
-}
-
-func TestMigrationV0261SetsMissingKeyStorage(t *testing.T) {
-	prevConfigDir := ConfigDir
-	ConfigDir = t.TempDir()
-	t.Cleanup(func() {
-		ConfigDir = prevConfigDir
-	})
-
-	m := findMigration(t, "v0.26.1")
-
+func TestRunMigrations(t *testing.T) {
 	tests := []struct {
-		name string
-		in   KeyStorageType
-		want KeyStorageType
+		name        string
+		noFile      bool
+		applied     string
+		wantRan     []int
+		wantApplied string
 	}{
-		{"missing becomes disk", "", KeyStorageDisk},
-		{"disk is kept", KeyStorageDisk, KeyStorageDisk},
-		{"hardware is kept", KeyStorageHardware, KeyStorageHardware},
+		{"missing file runs all", true, "", []int{0, 1, 2}, "3"},
+		{"runs only pending", false, "1", []int{1, 2}, "3"},
+		{"up to date runs nothing", false, "3", nil, "3"},
+		{"downgrade keeps higher count", false, "5", nil, "5"},
+		{"trailing newline is accepted", false, "1\n", []int{1, 2}, "3"},
+		{"unparsable file counts all as applied", false, "junk", nil, "3"},
+		{"empty file counts all as applied", false, "", nil, "3"},
+		{"negative count counts all as applied", false, "-1", nil, "3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := &Config{}
-			c.Certmanager.KeyStorage = tt.in
-
-			if err := m.fn(c); err != nil {
-				t.Fatalf("run migration: %v", err)
+			prevConfigDir, prevMigrations := ConfigDir, migrations
+			t.Cleanup(func() {
+				ConfigDir, migrations = prevConfigDir, prevMigrations
+			})
+			ConfigDir = t.TempDir()
+			var ran []int
+			migrations = make([]migration, 0, 3)
+			for i := range 3 {
+				migrations = append(migrations, migration{"test", func(*Config) error {
+					ran = append(ran, i)
+					return nil
+				}})
 			}
 
-			if got := c.GetKeyStorage(); got != tt.want {
-				t.Errorf("got key storage %q, want %q", got, tt.want)
+			appliedFile := filepath.Join(ConfigDir, "applied_migrations")
+			if !tt.noFile {
+				if err := os.WriteFile(appliedFile, []byte(tt.applied), 0644); err != nil {
+					t.Fatalf("write applied migrations file: %v", err)
+				}
+			}
+
+			c := &Config{}
+			c.runMigrations()
+
+			if !slices.Equal(ran, tt.wantRan) {
+				t.Errorf("ran migrations %v, want %v", ran, tt.wantRan)
+			}
+			data, err := os.ReadFile(appliedFile)
+			if err != nil {
+				t.Fatalf("read applied migrations file: %v", err)
+			}
+			if string(data) != tt.wantApplied {
+				t.Errorf("applied migrations file is %q, want %q", data, tt.wantApplied)
 			}
 		})
 	}
 }
 
-func TestMigrationV0270MovesAdGuardListsToWindowsBuilds(t *testing.T) {
-	prevConfigDir := ConfigDir
-	ConfigDir = t.TempDir()
+// TestFirstLaunchConfigSkipsMigrations checks that a process exiting between
+// New and RunMigrations, as zen --uninstall-ca does, doesn't make the next
+// launch run the migrations over the default config.
+func TestFirstLaunchConfigSkipsMigrations(t *testing.T) {
+	prevConfigDir, prevLegacyMigrations, prevMigrations := ConfigDir, legacyMigrations, migrations
 	t.Cleanup(func() {
-		ConfigDir = prevConfigDir
+		ConfigDir, legacyMigrations, migrations = prevConfigDir, prevLegacyMigrations, prevMigrations
 	})
-
-	const (
-		oldBase    = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt"
-		newBase    = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/windows/filters/2.txt"
-		oldSpyware = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_3_Spyware/filter.txt"
-		newSpyware = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/windows/filters/3.txt"
-		other      = "https://example.com/other.txt"
-	)
-
-	c := &Config{}
-	c.Filter.FilterLists = []FilterList{
-		{Name: "AdGuard Base filter", URL: oldBase, Enabled: true, Trusted: true},
-		{URL: other},
-		{URL: oldSpyware, Enabled: true},
-		{URL: newSpyware, Enabled: false},
+	ConfigDir = t.TempDir()
+	// Stubs rather than the real lists: some legacy migrations change state
+	// outside ConfigDir, such as the autostart entry.
+	var ran []string
+	legacyMigrations = []legacyMigration{{"v0.28.0", func(*Config) error {
+		ran = append(ran, "legacy v0.28.0")
+		return nil
+	}}}
+	migrations = make([]migration, 0, 2)
+	for i := range 2 {
+		migrations = append(migrations, migration{"test", func(*Config) error {
+			ran = append(ran, fmt.Sprintf("migration %d", i))
+			return nil
+		}})
 	}
 
-	if err := findMigration(t, "v0.27.0").fn(c); err != nil {
-		t.Fatalf("run migration: %v", err)
+	if _, err := New(); err != nil {
+		t.Fatalf("New on first launch: %v", err)
+	}
+	// Builds before v0.29.0 only read last_migration.
+	data, err := os.ReadFile(filepath.Join(ConfigDir, "last_migration"))
+	if err != nil {
+		t.Fatalf("read last migration file: %v", err)
+	}
+	if string(data) != "v0.28.0" {
+		t.Errorf("last migration file is %q, want %q", data, "v0.28.0")
 	}
 
-	want := []FilterList{
-		{Name: "AdGuard Base filter", URL: newBase, Enabled: true, Trusted: true},
-		{URL: other},
-		{URL: newSpyware, Enabled: false},
+	c, err := New()
+	if err != nil {
+		t.Fatalf("New on next launch: %v", err)
 	}
-	if !reflect.DeepEqual(c.Filter.FilterLists, want) {
-		t.Errorf("got lists %+v, want %+v", c.Filter.FilterLists, want)
+	c.runLegacyMigrations()
+	c.runMigrations()
+
+	if len(ran) > 0 {
+		t.Errorf("next launch ran %v, want none", ran)
 	}
 }
 
-func findMigration(t *testing.T, version string) *migration {
-	t.Helper()
-	for i := range migrations {
-		if migrations[i].version == version {
-			return &migrations[i]
-		}
+func TestRemoveLegacyFoldersRemovesThem(t *testing.T) {
+	t.Parallel()
+
+	logsDir := filepath.Join(t.TempDir(), "Zen")
+	writeFile(t, filepath.Join(logsDir, "logs", "application.log"), "log")
+
+	if err := removeLegacyFolders([]string{logsDir}, []string{t.TempDir()}); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("%s migration not found", version)
-	return nil
+
+	if _, err := os.Stat(logsDir); !os.IsNotExist(err) {
+		t.Errorf("stat legacy folder: %v, want not exist", err)
+	}
+}
+
+func TestRemoveLegacyFoldersKeepsDataDir(t *testing.T) {
+	t.Parallel()
+
+	home := t.TempDir()
+	dataDir := filepath.Join(home, "zen")
+	writeFile(t, filepath.Join(dataDir, "certs", "rootCA.pem"), "cert")
+	// Stands in for a case-insensitive filesystem, where Zen and zen are one
+	// folder. The parent is the link because RemoveAll on a link removes only
+	// the link.
+	alias := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(home, alias); err != nil {
+		// Windows only allows symlinks for administrators and in Developer Mode.
+		t.Skipf("create symlink: %v", err)
+	}
+
+	if err := removeLegacyFolders([]string{filepath.Join(alias, "zen")}, []string{dataDir}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(dataDir, "certs", "rootCA.pem")); err != nil {
+		t.Errorf("stat data dir file: %v, want nil", err)
+	}
+}
+
+func writeFile(t *testing.T, path, contents string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0644); err != nil {
+		t.Fatal(err)
+	}
 }

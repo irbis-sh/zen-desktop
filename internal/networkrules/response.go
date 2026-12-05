@@ -77,15 +77,10 @@ func (nr *NetworkRules) CreateBlockPageResponse(req *http.Request, appliedRules 
 	}, nil
 }
 
-// CreateRedirectResponse creates a response for a redirected request.
+// CreateRedirectResponse creates a response that redirects a page load to the URL to.
+// It has no CORS headers: browsers don't apply CORS to page loads, nor to the
+// fetches in same-origin mode that also get this redirect (see Filter.HandleRequest).
 func (nr *NetworkRules) CreateRedirectResponse(req *http.Request, to string) *http.Response {
-	header := http.Header{
-		"Location": []string{to},
-	}
-	if origin := req.Header.Get("Origin"); origin != "" && origin != "null" {
-		header.Set("Access-Control-Allow-Origin", origin)
-	}
-
 	return &http.Response{
 		// The use of 307 Temporary Redirect instead of 308 Permanent Redirect is intentional.
 		// 308's can be cached by clients, which might cause issues in cases of erroneous redirects, changing filter rules, etc.
@@ -93,6 +88,6 @@ func (nr *NetworkRules) CreateRedirectResponse(req *http.Request, to string) *ht
 		ProtoMajor: req.ProtoMajor,
 		ProtoMinor: req.ProtoMinor,
 		Proto:      req.Proto,
-		Header:     header,
+		Header:     http.Header{"Location": {to}},
 	}
 }

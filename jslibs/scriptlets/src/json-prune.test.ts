@@ -4,13 +4,16 @@ import { jsonPrune } from './json-prune';
 
 describe('json-prune', () => {
   let originalJSONParse: typeof JSON.parse;
+  let originalResponseJson: typeof Response.prototype.json;
 
   beforeAll(() => {
     originalJSONParse = JSON.parse;
+    originalResponseJson = Response.prototype.json;
   });
 
   afterEach(() => {
     JSON.parse = originalJSONParse;
+    Response.prototype.json = originalResponseJson;
   });
 
   test('removes root object prop', () => {
@@ -82,6 +85,21 @@ describe('json-prune', () => {
 
     const obj = JSON.parse('{"a": 123}');
     expect(obj).toEqual({});
+  });
+
+  test('prunes Response.json() result if the stack matches a synchronous caller', async () => {
+    jsonPrune('a', undefined, 'loadAds');
+
+    function loadAds() {
+      return new Response('{"a": 123}').json();
+    }
+    expect(await loadAds()).toEqual({});
+  });
+
+  test("doesn't prune Response.json() result if the stack doesn't match", async () => {
+    jsonPrune('a', undefined, 'loadAds');
+
+    expect(await new Response('{"a": 123}').json()).toEqual({ a: 123 });
   });
 
   test('"null" gets parsed to null', () => {

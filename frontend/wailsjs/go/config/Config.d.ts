@@ -10,6 +10,8 @@ export function ExportDebugData():Promise<string>;
 
 export function GetCAInstalled():Promise<boolean>;
 
+export function GetDNS():Promise<config.DNSConfig>;
+
 export function GetFilterLists():Promise<Array<config.FilterList>>;
 
 export function GetFilterListsByLocales(arg1:Array<string>):Promise<Array<config.FilterList>>;
@@ -41,6 +43,12 @@ export function RemoveFilterList(arg1:string):Promise<void>;
 export function RunMigrations():Promise<void>;
 
 export function SetCAInstalled(arg1:boolean):Promise<void>;
+
+export function SetDNSCustomURL(arg1:string):Promise<void>;
+
+export function SetDNSServer(arg1:config.DNSServer):Promise<void>;
+
+export function SetDNSSystemDomains(arg1:Array<string>):Promise<void>;
 
 export function SetIgnoredHosts(arg1:Array<string>):Promise<void>;
 

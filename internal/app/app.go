@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	goruntime "runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,11 +20,15 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/certstore"
 	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/constants"
+	"github.com/irbis-sh/zen-desktop/internal/dns/doh"
+	"github.com/irbis-sh/zen-desktop/internal/dns/resolver"
 	"github.com/irbis-sh/zen-desktop/internal/filter/whitelistserver"
 	"github.com/irbis-sh/zen-desktop/internal/filterliststore"
 	"github.com/irbis-sh/zen-desktop/internal/hwkey"
 	"github.com/irbis-sh/zen-desktop/internal/logger"
+	"github.com/irbis-sh/zen-desktop/internal/netmon"
 	"github.com/irbis-sh/zen-desktop/internal/proxy"
+	"github.com/irbis-sh/zen-desktop/internal/redacted"
 	"github.com/irbis-sh/zen-desktop/internal/routing"
 	"github.com/irbis-sh/zen-desktop/internal/selfupdate"
 	"github.com/irbis-sh/zen-desktop/internal/sysproxy"
@@ -70,7 +76,17 @@ type App struct {
 	systrayMgr      *systray.Manager
 	filterListStore *filterliststore.FilterListStore
 	whitelistSrv    *whitelistserver.Server
-	restartMu       sync.Mutex
+	// resolver is nil when the proxy uses the OS resolver.
+	resolver *resolver.Resolver
+	// netMonitor is nil when resolver is.
+	netMonitor *netmon.Monitor
+	// dnsStatus is the running resolver's last status. Its Mode is empty when no resolver
+	// runs. It has its own lock, not proxyMu, for two reasons: the resolver calls back with
+	// its lock held while StopProxy closes the resolver with proxyMu held, and GetDNSStatus
+	// must not wait out a filter build, which StartProxy runs with proxyMu held.
+	dnsStatusMu sync.Mutex
+	dnsStatus   resolver.Status
+	restartMu   sync.Mutex
 	// pendingRestart records an armed restart.
 	pendingRestart      bool
 	pendingRestartStart bool
@@ -261,7 +277,23 @@ func (a *App) StartProxy() (err error) {
 
 	routingPolicy := routing.NewPolicy(a.config.GetRouting())
 
-	a.proxy, err = proxy.NewProxy(filter, certGenerator, a.config.GetPort(), routingPolicy.ShouldProxy, constants.LocalEndpointHost, asset.NewHandler(assetInjector))
+	a.resolver = a.newResolver(a.config.GetDNS())
+	var netResolver *net.Resolver
+	var cnames func(ctx context.Context, host string) []string
+	if a.resolver != nil {
+		// Before the proxy starts, so that the resolver has the network's domains for the
+		// first request.
+		a.netMonitor = newNetMonitor(a.resolver)
+		defer func() {
+			if err != nil {
+				a.closeResolver()
+			}
+		}()
+		netResolver = a.resolver.NetResolver()
+		cnames = a.resolver.CNAMEs
+	}
+
+	a.proxy, err = proxy.NewProxy(filter, certGenerator, a.config.GetPort(), routingPolicy.Route, constants.LocalEndpointHost, asset.NewHandler(assetInjector), netResolver, cnames)
 	if err != nil {
 		return fmt.Errorf("create proxy: %v", err)
 	}
@@ -272,7 +304,7 @@ func (a *App) StartProxy() (err error) {
 	}
 
 	a.systemProxyManager.SetPACPort(a.config.GetPACPort())
-	if err := a.systemProxyManager.Set(port, a.config.GetIgnoredHosts(), routingPolicy.ShouldProxy); err != nil {
+	if err := a.systemProxyManager.Set(port, a.config.GetIgnoredHosts(), routingPolicy.Route); err != nil {
 		if errors.Is(err, sysproxy.ErrUnsupportedDesktopEnvironment) {
 			a.frontendEvents.OnUnsupportedDE(err)
 		} else {
@@ -292,6 +324,83 @@ func (a *App) StartProxy() (err error) {
 	}
 
 	return nil
+}
+
+// newResolver returns the resolver dnsConfig selects, or nil for the OS resolver. It
+// logs Server only once DoHServer has accepted it, which makes it one of the constants.
+// It never logs CustomURL, which can hold an account ID, as NextDNS's do, nor an unknown
+// Server, which may be a URL pasted into the wrong field.
+func (a *App) newResolver(dnsConfig config.DNSConfig) *resolver.Resolver {
+	url, bootstrap, ok := dnsConfig.DoHServer()
+	switch {
+	case ok:
+		log.Printf("resolving upstream hosts through DoH server %s", dnsConfig.Server)
+		return resolver.New(doh.NewClient(url, bootstrap), dnsConfig.SystemDomains, func(s resolver.Status) {
+			if s.Mode == resolver.StatusFailing {
+				// The error can hold a custom server's URL or host. A certificate error can
+				// also name the network the user is on, since a login page's certificate
+				// lists its domains. The settings page shows it as it is: unlike a log, it
+				// isn't shared.
+				log.Printf("DNS status: %s (%s)", s.Mode, redacted.Redacted(s.Error))
+			} else {
+				log.Printf("DNS status: %s", s.Mode)
+			}
+			a.setDNSStatus(s)
+		})
+	case dnsConfig.Server == config.DNSServerCustom:
+		log.Println("custom DNS server has no URL, using the OS resolver")
+	case dnsConfig.Server != "" && dnsConfig.Server != config.DNSServerSystem:
+		log.Println("unknown DNS server in config, using the OS resolver")
+	}
+	return nil
+}
+
+// newNetMonitor returns a monitor that keeps r up to date with the network. Its callbacks
+// take only r's lock, never proxyMu, which Close is called with.
+func newNetMonitor(r *resolver.Resolver) *netmon.Monitor {
+	return netmon.New(
+		func(s netmon.State) {
+			// The domains can name the network the user is on, such as an employer's.
+			log.Printf("DNS routing: %d network domains (%s), VPN handles all DNS: %t",
+				len(s.Domains), redacted.Redacted(strings.Join(s.Domains, " ")), s.VPNHandlesAllDNS)
+			r.SetRouting(s.Domains, s.VPNHandlesAllDNS)
+		},
+		func() {
+			log.Println("network changed")
+			r.NetworkChanged()
+		},
+	)
+}
+
+// closeResolver closes the network monitor and then the resolver, so that no monitor
+// callback reaches a closed resolver.
+func (a *App) closeResolver() {
+	a.netMonitor.Close()
+	a.netMonitor = nil
+	a.resolver.Close()
+	a.resolver = nil
+	// After Close, which ends the resolver's callbacks, so that the empty status is the
+	// last one.
+	a.setDNSStatus(resolver.Status{})
+}
+
+// setDNSStatus keeps status for GetDNSStatus and sends it to the frontend. The resolver
+// makes its calls one at a time, with its lock held, so the kept status and the last one
+// sent can't disagree.
+func (a *App) setDNSStatus(status resolver.Status) {
+	a.dnsStatusMu.Lock()
+	a.dnsStatus = status
+	a.dnsStatusMu.Unlock()
+	a.frontendEvents.OnDNSStatus(status)
+}
+
+// GetDNSStatus returns the running resolver's last status, which has an empty Mode when
+// no resolver runs. The settings page uses it for its first render, and events after
+// that.
+func (a *App) GetDNSStatus() resolver.Status {
+	a.dnsStatusMu.Lock()
+	defer a.dnsStatusMu.Unlock()
+	return a.dnsStatus
 }
 
 // StopProxy stops the proxy. When a start is in flight, it aborts the filter
@@ -338,6 +447,12 @@ func (a *App) StopProxy() (err error) {
 
 	if err := a.proxy.Stop(); err != nil {
 		return fmt.Errorf("stop proxy: %w", err)
+	}
+
+	// The nil check also covers a second StopProxy after the whitelist server failed to
+	// stop, which leaves proxyOn set.
+	if a.resolver != nil {
+		a.closeResolver()
 	}
 
 	if err := a.whitelistSrv.Stop(); err != nil {
@@ -475,9 +590,22 @@ func (a *App) SelectAppForRouting() (string, error) {
 	}
 }
 
-// ExportCustomFilterListsToFile exports the custom filter lists to a file.
-func (a *App) ExportCustomFilterLists() error {
+// ExportCustomFilterLists asks for a destination and writes the custom filter
+// lists there. It returns false with a nil error if the user cancels the dialog.
+func (a *App) ExportCustomFilterLists() (bool, error) {
 	<-a.startupDone
+
+	customFilterLists := a.config.GetTargetTypeFilterLists(config.FilterListTypeCustom)
+
+	if len(customFilterLists) == 0 {
+		return false, errors.New("no custom filter lists to export")
+	}
+
+	data, err := json.MarshalIndent(customFilterLists, "", "  ")
+	if err != nil {
+		log.Printf("failed to marshal filter lists: %v", err)
+		return false, err
+	}
 
 	filePath, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "Export Custom Filter Lists",
@@ -489,35 +617,24 @@ func (a *App) ExportCustomFilterLists() error {
 
 	if err != nil {
 		log.Printf("failed to open file dialog: %v", err)
-		return err
+		return false, err
 	}
 
 	if filePath == "" {
-		return errors.New("no file selected")
-	}
-
-	customFilterLists := a.config.GetTargetTypeFilterLists(config.FilterListTypeCustom)
-
-	if len(customFilterLists) == 0 {
-		return errors.New("no custom filter lists to export")
-	}
-
-	data, err := json.MarshalIndent(customFilterLists, "", "  ")
-	if err != nil {
-		log.Printf("failed to marshal filter lists: %v", err)
-		return err
+		return false, nil
 	}
 
 	if err := os.WriteFile(filePath, data, 0644); err != nil {
 		log.Printf("failed to write filter lists to file: %v", err)
-		return err
+		return false, err
 	}
 
-	return nil
+	return true, nil
 }
 
-// ImportCustomFilterLists imports the custom filter lists from a file.
-func (a *App) ImportCustomFilterLists() error {
+// ImportCustomFilterLists asks for a file and adds the filter lists in it. It
+// returns false with a nil error if the user cancels the dialog.
+func (a *App) ImportCustomFilterLists() (bool, error) {
 	<-a.startupDone
 
 	filePath, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
@@ -528,31 +645,35 @@ func (a *App) ImportCustomFilterLists() error {
 	})
 
 	if err != nil {
-		return err
+		return false, err
+	}
+
+	if filePath == "" {
+		return false, nil
 	}
 
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		log.Printf("failed to read filter lists file: %v", err)
-		return err
+		return false, err
 	}
 
 	var filterLists []config.FilterList
 	if err := json.Unmarshal(data, &filterLists); err != nil {
 		log.Printf("failed to unmarshal filter lists: %v", err)
-		return errors.New("incorrect filter lists format")
+		return false, errors.New("incorrect filter lists format")
 	}
 
 	if len(filterLists) == 0 {
-		return errors.New("no custom filter lists to import")
+		return false, errors.New("no custom filter lists to import")
 	}
 
 	if err := a.config.AddFilterLists(filterLists); err != nil {
 		log.Printf("failed to add filter lists: %v", err)
-		return err
+		return false, err
 	}
 
-	return nil
+	return true, nil
 }
 
 func (a *App) IsNoSelfUpdate() bool {

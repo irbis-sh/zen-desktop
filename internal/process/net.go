@@ -8,7 +8,8 @@ import (
 )
 
 // FindByRequest returns process information for the owner of r's TCP/IPv4
-// source port.
+// source port. On macOS, if the owner is a system service working for an app,
+// it returns the app, with the owner in [Info.Via].
 //
 // Only works for local requests. Returns [ErrNotFound] if no process owns the
 // port.
@@ -49,11 +50,10 @@ func FindByRequest(r *http.Request) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("find pid by IP parameters: %w", err)
 	}
-	info := Info{PID: pid}
-	info.ExecutablePath, err = pidExecutablePath(pid)
+	path, err := pidExecutablePath(pid)
 	if err != nil {
-		return info, fmt.Errorf("find executable path for pid %d: %v", pid, err)
+		return Info{PID: pid}, fmt.Errorf("find executable path for pid %d: %v", pid, err)
 	}
 
-	return info, nil
+	return appOf(Info{PID: pid, ExecutablePath: path}), nil
 }

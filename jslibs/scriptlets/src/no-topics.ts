@@ -19,12 +19,7 @@ export function noTopics() {
     apply: () => {
       logger.info('Preventing Topics API usage');
 
-      return Promise.resolve(
-        new Response('', {
-          status: 200,
-          statusText: 'OK',
-        }),
-      );
+      return Promise.resolve([]);
     },
   });
 

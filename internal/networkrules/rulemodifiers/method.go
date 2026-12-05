@@ -42,7 +42,7 @@ func (m *MethodModifier) Parse(modifier string) error {
 	return nil
 }
 
-func (m *MethodModifier) ShouldMatchReq(req *http.Request) bool {
+func (m *MethodModifier) ShouldMatchReq(req Request) bool {
 	matches := false
 	for _, entry := range m.entries {
 		if entry.MatchesMethod(req.Method) {
@@ -56,8 +56,14 @@ func (m *MethodModifier) ShouldMatchReq(req *http.Request) bool {
 	return matches
 }
 
-func (m *MethodModifier) ShouldMatchRes(_ *http.Response) bool {
-	return false
+// ShouldMatchRes reports whether m matches res.
+func (m *MethodModifier) ShouldMatchRes(res *http.Response) bool {
+	if res.Request == nil {
+		return false
+	}
+	// Reuse the request-side logic so response matching stays in sync with
+	// request matching.
+	return m.ShouldMatchReq(NewRequest(res.Request))
 }
 
 type methodModifierEntry struct {
@@ -73,30 +79,4 @@ func (m *methodModifierEntry) Parse(modifier string) {
 // The method is expected to be uppercase.
 func (m *methodModifierEntry) MatchesMethod(method string) bool {
 	return m.method == method
-}
-
-func (m *MethodModifier) Cancels(modifier Modifier) bool {
-	other, ok := modifier.(*MethodModifier)
-	if !ok {
-		return false
-	}
-
-	if len(m.entries) != len(other.entries) {
-		return false
-	}
-
-	for _, entry := range m.entries {
-		found := false
-		for _, otherEntry := range other.entries {
-			if entry.method == otherEntry.method {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-
-	return other.inverted == m.inverted
 }

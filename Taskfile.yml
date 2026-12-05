@@ -25,7 +25,8 @@ tasks:
   test-go:
     desc: Run Go tests.
     cmds:
-      - go test -cover -race ./...
+      # No -cover: combined with -race it makes the internal/ruletree tests about 9 times slower.
+      - go test -race ./...
 
   test:
     desc: Run Go, scriptlets, and extended-css tests.
@@ -56,7 +57,38 @@ tasks:
     cmds:
       - golangci-lint fmt
 
-  pull-exclusions:
-    desc: Pull the updates from the zen-https-exclusions repository.
+  vm:
+    desc: 'Manage the virtual machines for testing Zen on other operating systems. Usage: task vm -- up macos'
+    silent: true
     cmds:
-      - git subtree pull --prefix=internal/sysproxy/exclusions https://github.com/irbis-sh/zen-https-exclusions master --squash
+      - tasks/vm/vm.sh {{.CLI_ARGS}}
+
+  pull-exclusions:
+    desc: 'Copy the latest lists from the zen-https-exclusions repository. To copy a specific commit: task pull-exclusions REF=<sha>'
+    vars:
+      REF: '{{.REF | default "master"}}'
+      SRC:
+        sh: mktemp -d
+    cmds:
+      - defer: rm -rf {{.SRC}}
+      - git -C {{.SRC}} init --quiet
+      - git -C {{.SRC}} fetch --quiet --depth 1 https://github.com/irbis-sh/zen-https-exclusions {{.REF}}
+      - git -C {{.SRC}} checkout --quiet FETCH_HEAD
+      # The files are named one by one, so a list removed or renamed upstream
+      # fails the copy. A list added upstream is skipped until it is added here
+      # and embedded in internal/sysproxy.
+      - cp {{.SRC}}/common.txt {{.SRC}}/darwin.txt {{.SRC}}/windows.txt {{.SRC}}/LICENSE internal/sysproxy/exclusions/
+
+  update-flake:
+    desc: Update the nixpkgs input in flake.lock. Runs Nix in Docker when it is not installed.
+    # Mounting only the flake files avoids copying the whole checkout, node_modules
+    # included, into the Nix store, and works in git worktrees, whose .git points
+    # outside the mount. :z relabels the files so the container can access them under SELinux.
+    cmds:
+      - |
+        if command -v nix >/dev/null; then
+          nix --extra-experimental-features 'nix-command flakes' flake update nixpkgs
+        else
+          docker run --rm -v "$PWD/flake.nix:/src/flake.nix:ro,z" -v "$PWD/flake.lock:/src/flake.lock:z" \
+            nixos/nix:2.35.2 nix --extra-experimental-features 'nix-command flakes' flake update nixpkgs --flake path:/src
+        fi

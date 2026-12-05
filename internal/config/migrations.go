@@ -7,441 +7,57 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
+	"strconv"
 	"strings"
-
-	"github.com/blang/semver"
-	"github.com/irbis-sh/zen-desktop/internal/autostart"
-	"github.com/irbis-sh/zen-desktop/internal/constants"
 )
 
 type migration struct {
-	version string
-	fn      func(c *Config) error
+	// name describes the migration in logs.
+	name string
+	fn   func(c *Config) error
 }
 
-// migrations is an ordered list of version migrations.
-// Maintainers: always append new migrations to the end of this slice.
-// Do not reorder existing entries - migrations run sequentially from first to last.
+// migrations is an ordered list of migrations. The applied_migrations file
+// records how many of them have run, so an entry is identified by its position
+// alone, not by the version of the build that runs it.
+//
+// Maintainers:
+//   - Always append new migrations to the end of this slice. Never reorder or
+//     remove entries.
+//   - Never change a migration once it is merged. Builds from master may have
+//     run it already, so ship a fix as a new migration.
+//   - Make the same change to default-config.json. A fresh install records
+//     every migration as applied without running any.
 var migrations = []migration{
-	{"v0.3.0", func(c *Config) error {
-		if err := c.AddFilterList(FilterList{
-			Name:    "DandelionSprout's URL Shortener",
-			Type:    "privacy",
-			URL:     "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/LegitimateURLShortener.txt",
-			Enabled: true,
-		}); err != nil {
-			return err
-		}
-		return nil
-	}},
-	{"v0.6.0", func(c *Config) error {
-		// https://github.com/irbis-sh/zen-desktop/issues/146
-		if err := c.ToggleFilterList("https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt", true); err != nil {
-			return err
-		}
-		return nil
-	}},
-	{"v0.7.0", func(c *Config) error {
-		// https://github.com/irbis-sh/zen-desktop/issues/147#issuecomment-2521317897
-		return c.update(func() error {
-			for i, list := range c.Filter.FilterLists {
-				if list.URL == "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt" || list.URL == "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_3_Spyware/filter.txt" {
-					c.Filter.FilterLists[i].Trusted = true
-					log.Printf("v0.7.0 migration: setting %q list as trusted", list.URL)
-				}
-				if list.URL == "https://easylist-downloads.adblockplus.org/easylist_noelemhide.txt" {
-					c.Filter.FilterLists[i].URL = "https://easylist.to/easylist/easylist.txt"
-					log.Printf("v0.7.0 migration: updating EasyList's URL")
-				}
-			}
-			return nil
-		})
-	}},
-	{"v0.9.0", func(c *Config) error {
-		if err := c.update(func() error {
-			c.UpdatePolicy = UpdatePolicyPrompt
-			return nil
-		}); err != nil {
-			return err
-		}
-
-		if runtime.GOOS != "darwin" {
-			autostart := autostart.Manager{}
-			if enabled, err := autostart.IsEnabled(); err != nil {
-				return fmt.Errorf("check enabled: %w", err)
-			} else if enabled {
-				// Re-enable to change autostart command
-				if err := autostart.Disable(); err != nil {
-					return fmt.Errorf("disable autostart: %w", err)
-				}
-				if err := autostart.Enable(); err != nil {
-					return fmt.Errorf("enable autostart: %w", err)
-				}
-			}
-		}
-
-		return nil
-	}},
-	{"v0.10.0", func(c *Config) error {
-		if err := c.update(func() error {
-			for i, list := range c.Filter.FilterLists {
-				if list.URL == "https://raw.githubusercontent.com/hufilter/hufilter/master/hufilter.txt" {
-					c.Filter.FilterLists[i].URL = "https://filters.hufilter.hu/hufilter-adguard.txt"
-					log.Printf("v0.10.0 migration: updating Hungarian filter list's URL")
-				}
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := c.AddFilterList(FilterList{
-			Name:    "Zen - Ads",
-			Type:    "ads",
-			URL:     "https://raw.githubusercontent.com/ZenPrivacy/filter-lists/master/ads/ads.txt",
-			Enabled: true,
-		}); err != nil {
-			return fmt.Errorf("add \"Zen - Ads\" filter list: %w", err)
-		}
-		return nil
-	}},
-	{"v0.11.0", func(c *Config) error {
-		if err := c.update(func() error {
-			for i, list := range c.Filter.FilterLists {
-				if list.URL == "https://adblock.gardar.net/is.abp.txt" {
-					c.Filter.FilterLists[i].URL = "https://raw.githubusercontent.com/brave/adblock-lists/master/custom/is.txt"
-					c.Filter.FilterLists[i].Name = "🇮🇸IS: Adblock listi fyrir íslenskar vefsíður"
-					log.Printf("v0.11.0 migration: updating the Icelandic list's URL and name")
-				}
-				if list.URL == "https://easylist-downloads.adblockplus.org/ruadlist.txt" {
-					c.Filter.FilterLists[i].URL = "https://raw.githubusercontent.com/dimisa-RUAdList/RUAdListCDN/refs/heads/main/lists/ruadlist.ubo.min.txt"
-					log.Printf("v0.11.0 migration: updating the RU AdList's URL")
-				}
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		if err := c.AddFilterList(FilterList{
-			Name:    "Zen - Privacy",
-			Type:    "privacy",
-			URL:     "https://raw.githubusercontent.com/ZenPrivacy/filter-lists/master/privacy/privacy.txt",
-			Enabled: true,
-		}); err != nil {
-			return fmt.Errorf("add \"Zen - Privacy\" filter list: %w", err)
-		}
-		return nil
-	}},
-	{"v0.11.3", func(c *Config) error {
-		return c.update(func() error {
-			for i, list := range c.Filter.FilterLists {
-				if list.URL == "https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt" {
-					c.Filter.FilterLists[i].URL = "https://malware-filter.gitlab.io/malware-filter/phishing-filter-hosts.txt"
-				}
-			}
-			return nil
-		})
-	}},
-	{"v0.12.0", func(_ *Config) error {
-		if runtime.GOOS == "darwin" {
-			autostart := autostart.Manager{}
-			enabled, err := autostart.IsEnabled()
-			if err != nil {
-				return fmt.Errorf("check enabled: %v", err)
-			}
-			if enabled {
-				// Re-enable to update ProgramArguments
-				if err := autostart.Disable(); err != nil {
-					return fmt.Errorf("disable autostart: %v", err)
-				}
-				if err := autostart.Enable(); err != nil {
-					return fmt.Errorf("enable autostart: %v", err)
-				}
-			}
-		}
-
-		return nil
-	}},
-	{"v0.13.0", func(c *Config) error {
-		if err := c.update(func() error {
-			if c.UpdatePolicy == UpdatePolicyPrompt {
-				c.UpdatePolicy = UpdatePolicyAutomatic
-			}
-			return nil
-		}); err != nil {
-			return err
-		}
-		return nil
-	}},
-	{"v0.16.0", func(c *Config) error {
-		return c.update(func() error {
-			c.Filter.Rules = c.Filter.MyRules
-			return nil
-		})
-	}},
-	{"v0.17.0", func(c *Config) error {
-		return c.update(func() error {
-			c.Filter.AssetPort = 26514
-			return nil
-		})
-	}},
-	{"v0.18.0", func(c *Config) error {
-		lists := []FilterList{
-			{
-				Name:    "no-doomscroll - All",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - YouTube",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/youtube/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - TikTok",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/tiktok/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - Instagram",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/instagram/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - X",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/x/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - Reddit",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/reddit/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - Bluesky",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/bluesky/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - LinkedIn",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/linkedin/main-zen.txt",
-				Enabled: false,
-			},
-			{
-				Name:    "no-doomscroll - Twitch",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/twitch/main-zen.txt",
-				Enabled: false,
-			},
-		}
-		for _, list := range lists {
-			if err := c.AddFilterList(list); err != nil {
-				return fmt.Errorf("add no-doomscroll list %q: %w", list.Name, err)
-			}
-		}
-		return nil
-	}},
-	{"v0.19.0", func(c *Config) error {
-		return c.update(func() error {
-			const (
-				oldZenAdsURL     = "https://raw.githubusercontent.com/ZenPrivacy/filter-lists/master/ads/ads.txt"
-				newZenAdsURL     = "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/ads/ads.txt"
-				oldZenPrivacyURL = "https://raw.githubusercontent.com/ZenPrivacy/filter-lists/master/privacy/privacy.txt"
-				newZenPrivacyURL = "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/privacy/privacy.txt"
-				ytShortsURL      = "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/youtube/shorts-zen.txt"
-				ytMainURL        = "https://cdn.jsdelivr.net/gh/ZenPrivacy/filter-lists@master/no-doomscroll/youtube/main-zen.txt"
-			)
-
-			// Remove all variants of Zen filter URLs and YouTube Shorts,
-			// then re-add with the correct jsDelivr URLs. This covers all
-			// cases: first migration (old URLs), repeat run (new URLs),
-			// and manual additions (both URLs present).
-			zenAdsEnabled := true
-			zenPrivacyEnabled := true
-			ytShortsEnabled := false
-			filtered := c.Filter.FilterLists[:0]
-			for _, list := range c.Filter.FilterLists {
-				switch list.URL {
-				case oldZenAdsURL, newZenAdsURL:
-					zenAdsEnabled = list.Enabled
-					continue
-				case oldZenPrivacyURL, newZenPrivacyURL:
-					zenPrivacyEnabled = list.Enabled
-					continue
-				case ytShortsURL:
-					ytShortsEnabled = list.Enabled
-					continue
-				}
-				filtered = append(filtered, list)
-			}
-			c.Filter.FilterLists = filtered
-
-			// Re-add Zen filter lists with jsDelivr URLs at the top.
-			c.Filter.FilterLists = append([]FilterList{
-				{
-					Name:    "Zen - Ads",
-					Type:    FilterListTypeAds,
-					URL:     newZenAdsURL,
-					Enabled: zenAdsEnabled,
-				},
-				{
-					Name:    "Zen - Privacy",
-					Type:    FilterListTypePrivacy,
-					URL:     newZenPrivacyURL,
-					Enabled: zenPrivacyEnabled,
-				},
-			}, c.Filter.FilterLists...)
-			log.Printf("v0.19.0 migration: added Zen - Ads and Zen - Privacy with jsDelivr URLs")
-
-			// Add YouTube Shorts list right after "no-doomscroll - YouTube".
-			shortsList := FilterList{
-				Name:    "no-doomscroll - YouTube Shorts",
-				Type:    FilterListTypeDigitalWellbeing,
-				URL:     ytShortsURL,
-				Enabled: ytShortsEnabled,
-			}
-			inserted := false
-			for i, list := range c.Filter.FilterLists {
-				if list.URL == ytMainURL {
-					c.Filter.FilterLists = slices.Insert(c.Filter.FilterLists, i+1, shortsList)
-					inserted = true
-					break
-				}
-			}
-			if !inserted {
-				c.Filter.FilterLists = append(c.Filter.FilterLists, shortsList)
-			}
-			log.Printf("v0.19.0 migration: added no-doomscroll - YouTube Shorts list")
-
-			return nil
-		})
-	}},
-	{"v0.21.0", func(c *Config) error {
-		return c.update(func() error {
-			for i, fl := range c.Filter.FilterLists {
-				if strings.HasPrefix(fl.URL, "https://cdn.jsdelivr.net/gh/ZenPrivacy") {
-					c.Filter.FilterLists[i].URL = strings.Replace(fl.URL, "https://cdn.jsdelivr.net/gh/ZenPrivacy", "https://cdn.jsdelivr.net/gh/irbis-sh", 1)
-				}
-			}
-			c.Proxy.Routing = RoutingConfig{
-				Mode:     RoutingModeBlocklist,
-				AppPaths: []string{},
-			}
-			return nil
-		})
-	}},
-	{"v0.22.0", func(c *Config) error {
-		const removedURL = "https://raw.githubusercontent.com/olegwukr/polish-privacy-filters/master/anti-adblock.txt"
-
-		return c.update(func() error {
-			filtered := c.Filter.FilterLists[:0]
-			removed := false
-			for _, fl := range c.Filter.FilterLists {
-				if fl.URL == removedURL {
-					removed = true
-					continue
-				}
-				filtered = append(filtered, fl)
-			}
-			c.Filter.FilterLists = filtered
-			if removed {
-				log.Printf("v0.22.0 migration: removed stale anti-adblock list")
-			}
-			return nil
-		})
-	}},
-	{"v0.25.0", func(_ *Config) error {
+	{"remove legacy Linux folders", func(*Config) error {
 		if runtime.GOOS != "linux" {
 			return nil
 		}
 
-		// Before v0.25.0, the Linux autostart entry was written to $XDG_CONFIG_HOME
-		// (or ~/.config) rather than its autostart subdirectory. No desktop
-		// environment scans that location, so the entry never ran. The legacy file
-		// is useless wherever it is and always gets removed; its presence only
-		// tells us the user had autostart enabled, so the entry is recreated at
-		// the correct location.
-		configHome := os.Getenv("XDG_CONFIG_HOME")
-		if configHome == "" {
-			homeDir, err := os.UserHomeDir()
-			if err != nil {
-				return fmt.Errorf("get user home dir: %w", err)
-			}
-			configHome = filepath.Join(homeDir, ".config")
+		homeDir, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("get user home dir: %w", err)
 		}
-		legacyPath := filepath.Join(configHome, constants.AppName+"-autostart.desktop")
-
-		if _, err := os.Stat(legacyPath); err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
-			return fmt.Errorf("stat legacy autostart entry: %w", err)
+		dataHome := filepath.Dir(DataDir)
+		dirs := []string{
+			// The logs folder, which ignored $XDG_DATA_HOME.
+			filepath.Join(homeDir, ".local", "share", "Zen"),
+			// Until prgname_linux.go fixed GLib's program name, the webview named its
+			// folders after the binary: Zen in the release archive, zen-adblocker in
+			// the AUR package.
+			filepath.Join(dataHome, "Zen"),
+			filepath.Join(dataHome, "zen-adblocker"),
 		}
-
-		var errs []error
-		if err := (autostart.Manager{}).Enable(); err != nil {
-			errs = append(errs, fmt.Errorf("enable autostart: %w", err))
-		}
-		if err := os.Remove(legacyPath); err != nil {
-			errs = append(errs, fmt.Errorf("remove legacy autostart entry: %w", err))
-		}
-		if len(errs) > 0 {
-			return errors.Join(errs...)
-		}
-		log.Printf("v0.25.0 migration: moved autostart entry to the autostart directory")
-		return nil
-	}},
-	{"v0.26.1", func(c *Config) error {
-		// Configs written before v0.26.0 have no keyStorage; their CA is on disk. This migration
-		// shipped after v0.26.0, so a config may already say "hardware" and must keep it.
-		return c.update(func() error {
-			if c.Certmanager.KeyStorage == "" {
-				c.Certmanager.KeyStorage = KeyStorageDisk
-			}
-			return nil
-		})
-	}},
-	{"v0.27.0", func(c *Config) error {
-		// Move the AdGuard lists from their unbuilt sources to AdGuard's builds
-		// for its Windows app. The unbuilt lists mark platform-specific rules
-		// with !+ PLATFORM hints, which only AdGuard's compiler applies. The
-		// desktop build is the one Zen grows into as it gains the desktop apps'
-		// features, such as $replace and HTML filtering.
-		newURLs := map[string]string{
-			"https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt":    "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/windows/filters/2.txt",
-			"https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_3_Spyware/filter.txt": "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/platforms/windows/filters/3.txt",
+		// On a case-insensitive filesystem, a Zen folder is the zen folder next to
+		// it. These hold Zen's config, certificates and cache, and Zen Browser uses
+		// ~/.cache/zen as well.
+		keep := []string{ConfigDir, DataDir}
+		if cacheHome, err := os.UserCacheDir(); err == nil {
+			dirs = append(dirs, filepath.Join(cacheHome, "Zen"), filepath.Join(cacheHome, "zen-adblocker"))
+			keep = append(keep, filepath.Join(cacheHome, "zen"))
 		}
 
-		return c.update(func() error {
-			present := make(map[string]bool, len(c.Filter.FilterLists))
-			for _, fl := range c.Filter.FilterLists {
-				present[fl.URL] = true
-			}
-			filtered := c.Filter.FilterLists[:0]
-			for _, fl := range c.Filter.FilterLists {
-				if newURL, ok := newURLs[fl.URL]; ok {
-					if present[newURL] {
-						// The user already has the build; a rewrite would list it twice.
-						log.Printf("v0.27.0 migration: removed %q, already have %q", fl.URL, newURL)
-						continue
-					}
-					log.Printf("v0.27.0 migration: replaced %q with %q", fl.URL, newURL)
-					fl.URL = newURL
-					present[newURL] = true
-				}
-				filtered = append(filtered, fl)
-			}
-			c.Filter.FilterLists = filtered
-			return nil
-		})
+		return removeLegacyFolders(dirs, keep)
 	}},
 	{"v0.28.0", func(c *Config) error {
 		if err := c.AddFilterList(FilterList{
@@ -456,53 +72,98 @@ var migrations = []migration{
 	}},
 }
 
-// RunMigrations runs the version-to-version migrations in order.
+// RunMigrations brings the config, and any other state migrations touch, up to
+// date with this build.
 func (c *Config) RunMigrations() {
 	if Version == "development" {
 		log.Println("skipping migrations in development mode")
 		return
 	}
 
-	var lastMigration string
-	lastMigrationFile := filepath.Join(ConfigDir, "last_migration")
-	if c.firstLaunch {
-		lastMigration = Version
-	} else {
-		if _, err := os.Stat(lastMigrationFile); !os.IsNotExist(err) {
-			lastMigrationData, err := os.ReadFile(lastMigrationFile)
-			if err != nil {
-				log.Fatalf("failed to read last migration file: %v", err)
-			}
-			lastMigration = string(lastMigrationData)
-		} else {
-			// Should trigger when updating from pre v0.3.0
-			lastMigration = "v0.0.0"
+	c.runLegacyMigrations()
+	c.runMigrations()
+}
+
+const appliedMigrationsFile = "applied_migrations"
+
+// runMigrations runs the migrations past the count in the applied_migrations
+// file, then records the new count.
+func (c *Config) runMigrations() {
+	var applied int
+	// recorded is the file's content, so that an unchanged count isn't rewritten.
+	// Each write truncates the file first, and a crash at that moment empties it.
+	var recorded string
+	data, err := os.ReadFile(filepath.Join(ConfigDir, appliedMigrationsFile))
+	switch {
+	case os.IsNotExist(err):
+		// Updating from a build before the file existed.
+	case err != nil:
+		// Possibly temporary, such as wrong ownership after running as root.
+		// Leave the file alone and try again on the next launch.
+		log.Printf("error reading applied migrations file: %v", err)
+		return
+	default:
+		recorded = string(data)
+		applied, err = strconv.Atoi(strings.TrimSpace(recorded))
+		if err != nil || applied < 0 {
+			// There is no telling which migrations have run. Running them
+			// again could undo the user's settings, so count them all as
+			// applied: the pending ones are lost, but later ones still run.
+			log.Printf("invalid applied migrations file %q, counting all migrations as applied", recorded)
+			applied = len(migrations)
 		}
 	}
 
-	lastMigrationV, err := semver.ParseTolerant(lastMigration)
-	if err != nil {
-		log.Printf("error parsing last migration(%s): %v", lastMigration, err)
+	for i := applied; i < len(migrations); i++ {
+		m := migrations[i]
+		if err := m.fn(c); err != nil {
+			log.Printf("error running migration %d (%s): %v", i, m.name, err)
+		} else {
+			log.Printf("ran migration %d (%s)", i, m.name)
+		}
+	}
+
+	// After a downgrade, the file counts migrations this build doesn't have.
+	// Keep that count, or they would run again after the next upgrade.
+	count := max(applied, len(migrations))
+	if strconv.Itoa(count) == recorded {
 		return
 	}
+	if err := writeAppliedMigrations(count); err != nil {
+		log.Printf("error writing applied migrations file: %v", err)
+	}
+}
 
-	for _, m := range migrations {
-		versionV, err := semver.ParseTolerant(m.version)
-		if err != nil {
-			log.Printf("error parsing migration version(%s): %v", m.version, err)
-			continue
-		}
+func writeAppliedMigrations(count int) error {
+	return os.WriteFile(filepath.Join(ConfigDir, appliedMigrationsFile), []byte(strconv.Itoa(count)), 0644)
+}
 
-		if lastMigrationV.LT(versionV) {
-			if err := m.fn(c); err != nil {
-				log.Printf("error running migration(%s): %v", m.version, err)
-			} else {
-				log.Printf("ran migration %s", m.version)
+// removeLegacyFolders deletes dirs, skipping any that is the same folder as one
+// in keep.
+func removeLegacyFolders(dirs, keep []string) error {
+	var errs []error
+outer:
+	for _, dir := range dirs {
+		for _, k := range keep {
+			if sameDir(dir, k) {
+				continue outer
 			}
 		}
+		if err := os.RemoveAll(dir); err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", dir, err))
+		}
 	}
+	return errors.Join(errs...)
+}
 
-	if err := os.WriteFile(lastMigrationFile, []byte(Version), 0644); err != nil {
-		log.Printf("error writing last migration file: %v", err)
+func sameDir(a, b string) bool {
+	aInfo, err := os.Stat(a)
+	if err != nil {
+		return false
 	}
+	bInfo, err := os.Stat(b)
+	if err != nil {
+		return false
+	}
+	return os.SameFile(aInfo, bInfo)
 }

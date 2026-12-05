@@ -19,10 +19,10 @@
   },
   "appRoutingSettings": {
     "addApp": "Add app",
-    "allowlistMode": "Proxy only selected apps",
-    "blocklistMode": "Proxy all apps except selected",
-    "description": "Choose which apps should use Zen's proxy.",
-    "emptyAllowlistWarning": "No apps are selected. All traffic will bypass Zen.",
+    "allowlistMode": "Filter only selected apps",
+    "blocklistMode": "Filter all apps except selected",
+    "description": "Choose which apps Zen filters.",
+    "emptyAllowlistWarning": "No apps are selected. Zen will not filter any traffic.",
     "label": "App routing",
     "removeApp": "Remove app",
     "saveError": "Failed to save app routing settings: {{error}}",
@@ -46,7 +46,30 @@
     "addList": "Add filter list",
     "trustedListsWarning": "Trusted lists can use powerful blocking capabilities, such as <code>trusted-</code> scriptlets and JavaScript rules but <strong>may disrupt privacy and security</strong> if hijacked by a malicious party. Only enable this option for lists from sources you trust."
   },
+  "dnsSettings": {
+    "custom": "Custom",
+    "customURLInvalid": "Enter a URL that starts with https://",
+    "customURLLabel": "Server URL",
+    "description": "Choose a server to encrypt DNS lookups with DNS-over-HTTPS.",
+    "label": "Encrypted DNS",
+    "off": "Off",
+    "saveError": "Failed to save DNS settings: {{error}}",
+    "statusFailing": "Encrypted DNS isn't working. Zen is using system DNS for now.",
+    "statusNoIPv4": "This computer has no IPv4 connection, so Zen is using system DNS.",
+    "statusVPN": "A VPN or another DNS app is handling DNS, so Zen is using system DNS.",
+    "systemDomainsDescription": "Only needed if a site on a work, school or local network doesn't load. Domains set by your network or VPN already use system DNS.",
+    "systemDomainsHelper": "Enter one domain per line.",
+    "systemDomainsLabel": "Domains that use system DNS"
+  },
+  "dnsStatusBar": {
+    "close": "Close",
+    "failing": "Encrypted DNS isn't working. Using system DNS.",
+    "open": "Open DNS settings"
+  },
   "donate": "Donate",
+  "errorBoundary": {
+    "errorMessage": "Unexpected error: {{error}}"
+  },
   "exportDebugDataButton": {
     "error": "Failed to export debug data: {{error}}",
     "label": "Export debug data",
@@ -144,7 +167,8 @@
     "request": "Request",
     "rule": "Rule",
     "rules": "Rules",
-    "url": "URL"
+    "url": "URL",
+    "via": "Via"
   },
   "rules": {
     "help": "Help",
@@ -191,7 +215,8 @@
     },
     "sections": {
       "advanced": "Advanced",
-      "app": "App"
+      "app": "App",
+      "dns": "DNS"
     },
     "theme": {
       "chooseTheme": "Choose a theme",

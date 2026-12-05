@@ -17,8 +17,10 @@ import { preventWindowOpen } from './prevent-window-open';
 import { preventXHR } from './prevent-xhr';
 import { sanitizeClipboard } from './sanitize-clipboard';
 import { setConstant } from './set-constant';
+import { setCookie, setCookieReload } from './set-cookie';
 import { setLocalStorageItem } from './set-local-storage-item';
 import { setSessionStorageItem } from './set-session-storage-item';
+import { trustedSetCookie, trustedSetCookieReload } from './trusted-set-cookie';
 
 const logger = createLogger('index');
 
@@ -39,6 +41,8 @@ const scriptletNameToFunction = new Map<string, Function>([
   ['set-local-storage-item', setLocalStorageItem],
   ['set-session-storage-item', setSessionStorageItem],
   ['set-constant', setConstant],
+  ['set', setConstant],
+  ['ubo-set', setConstant],
   ['json-prune-fetch-response', jsonPruneFetchResponse],
   ['json-prune-xhr-response', jsonPruneXHRResponse],
   ['prevent-window-open', preventWindowOpen],
@@ -49,6 +53,11 @@ const scriptletNameToFunction = new Map<string, Function>([
   ['no-topics', noTopics],
   ['no-protected-audience', noProtectedAudience],
   ['sanitize-clipboard', sanitizeClipboard],
+  ['set-cookie', setCookie],
+  ['ubo-set-cookie', setCookie],
+  ['set-cookie-reload', setCookieReload],
+  ['trusted-set-cookie', trustedSetCookie],
+  ['trusted-set-cookie-reload', trustedSetCookieReload],
 ]);
 
 export default function (name: string, ...args: string[]): void {

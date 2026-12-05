@@ -13,7 +13,10 @@ type cacheEntry struct {
 	listElement *list.Element
 }
 
-// certLRUCache is an LRU cache of TLS certificates.
+// certLRUCache is an LRU cache of TLS certificates. An expired certificate stays until Get
+// finds it or the LRU order evicts it. There is deliberately no background cleanup: every proxy
+// start creates a new cache, and a cleanup goroutine with no way to stop it would keep the old
+// one in memory for good.
 type certLRUCache struct {
 	sync.Mutex
 
@@ -25,31 +28,12 @@ type certLRUCache struct {
 	cache map[string]cacheEntry
 }
 
-// newCertLRUCache initializes a certificate LRU cache with given parameters.
-func newCertLRUCache(maxSize int, cleanupInterval time.Duration) *certLRUCache {
-	c := certLRUCache{
+func newCertLRUCache(maxSize int) *certLRUCache {
+	return &certLRUCache{
 		cache:   make(map[string]cacheEntry),
 		list:    list.New(),
 		maxSize: maxSize,
 	}
-
-	go func() {
-		// Periodically remove expired entries.
-		// Warning: this function never exits.
-		ticker := time.NewTicker(cleanupInterval)
-		for range ticker.C {
-			c.Lock()
-			for e, entry := range c.cache {
-				if time.Now().Unix() > entry.expiresAt {
-					c.list.Remove(entry.listElement)
-					delete(c.cache, e)
-				}
-			}
-			c.Unlock()
-		}
-	}()
-
-	return &c
 }
 
 // Get returns the certificate for the given host, or nil if it is not cached.
@@ -100,13 +84,4 @@ func (c *certLRUCache) Put(host string, expiresAt time.Time, cert *tls.Certifica
 		expiresAt:   expiresAt.Unix(),
 		listElement: listElement,
 	}
-}
-
-// Purge clears the cache.
-func (c *certLRUCache) Purge() {
-	c.Lock()
-	defer c.Unlock()
-
-	c.cache = make(map[string]cacheEntry)
-	c.list = list.New()
 }
