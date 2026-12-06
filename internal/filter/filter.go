@@ -437,8 +437,7 @@ func (f *Filter) HandleRequest(req *http.Request, processInfo process.Info) (*ht
 	//
 	// Over plain HTTP, browsers send Fetch Metadata only to loopback addresses, so other
 	// plain-HTTP page loads keep their parameters in the address bar.
-	mode := req.Header.Get("Sec-Fetch-Mode")
-	isPageLoad := mode == "navigate" || (mode == "same-origin" && req.Header.Get("Sec-Fetch-Dest") == "empty")
+	isPageLoad := req.Header.Get("Sec-Fetch-Mode") == "navigate" || fetchmeta.IsServiceWorkerNavigation(req)
 	if newURL != "" && isPageLoad {
 		f.actionObserver.OnFilterRedirect(req.Method, initialURL, newURL, req.Header.Get("Referer"), appliedRules, processInfo)
 		return f.networkRules.CreateRedirectResponse(req, newURL), nil
@@ -550,7 +549,7 @@ func isDocumentNavigation(req *http.Request, res *http.Response) bool {
 	// Note: Although not explicitly stated in the spec, Fetch Metadata Request Headers are only included in requests sent to HTTPS endpoints.
 	if req.URL.Scheme == "https" {
 		secFetchDest := req.Header.Get("Sec-Fetch-Dest")
-		if secFetchDest != "document" && secFetchDest != "iframe" {
+		if secFetchDest != "document" && secFetchDest != "iframe" && !fetchmeta.IsServiceWorkerNavigation(req) {
 			return false
 		}
 	}

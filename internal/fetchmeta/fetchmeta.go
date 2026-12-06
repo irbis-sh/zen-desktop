@@ -35,6 +35,20 @@ func IsUserActivatedNavigation(req *http.Request) bool {
 	return req.Header.Get("Sec-Fetch-Dest") == "document" && req.Header.Get("Sec-Fetch-User") == "?1"
 }
 
+// IsServiceWorkerNavigation reports whether req is a navigation that a service worker
+// passed on to the network, such as with fetch(event.request). Browsers send these
+// with Sec-Fetch-Dest: empty. Chrome and Safari keep Sec-Fetch-Mode: navigate, and
+// Firefox sends same-origin. Requests made by page scripts, such as htmx or Turbo
+// fetching HTML, use cors and don't match. A script fetch with mode: "same-origin"
+// sends the same headers as Firefox and can't be told apart.
+func IsServiceWorkerNavigation(req *http.Request) bool {
+	if req.Header.Get("Sec-Fetch-Dest") != "empty" {
+		return false
+	}
+	mode := req.Header.Get("Sec-Fetch-Mode")
+	return mode == "navigate" || mode == "same-origin"
+}
+
 // IsLikelyUserNavigation reports whether req looks like a browser navigation whose
 // response the user will see rendered as a page: a top-level navigation of any
 // method, or a frame. For requests that carry no Fetch Metadata headers

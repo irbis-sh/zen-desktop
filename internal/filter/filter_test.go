@@ -662,6 +662,49 @@ func TestHandleRequestRedirectsOnlyPageLoads(t *testing.T) {
 	}
 }
 
+func TestIsDocumentNavigation(t *testing.T) {
+	t.Parallel()
+
+	const html = "text/html; charset=utf-8"
+	tests := []struct {
+		name        string
+		url         string
+		headers     http.Header
+		contentType string
+		want        bool
+	}{
+		{name: "page load", headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: html, want: true},
+		{name: "frame", headers: http.Header{"Sec-Fetch-Dest": {"iframe"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: html, want: true},
+		{name: "page load passed on by a service worker", headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: html, want: true},
+		{name: "page load passed on by a service worker in Firefox", headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"same-origin"}}, contentType: html, want: true},
+		{name: "htmx request", headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Site": {"same-origin"}, "Hx-Request": {"true"}}, contentType: html},
+		{name: "Turbo Drive visit", headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Site": {"same-origin"}, "Accept": {"text/vnd.turbo-stream.html, text/html, application/xhtml+xml"}}, contentType: html},
+		{name: "worker script", headers: http.Header{"Sec-Fetch-Dest": {"worker"}, "Sec-Fetch-Mode": {"same-origin"}}, contentType: html},
+		{name: "page load passed on by a service worker, not HTML", headers: http.Header{"Sec-Fetch-Dest": {"empty"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: "application/json"},
+		{name: "page load, not HTML", headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: "application/pdf"},
+		{name: "page load, malformed Content-Type", headers: http.Header{"Sec-Fetch-Dest": {"document"}, "Sec-Fetch-Mode": {"navigate"}}, contentType: "text/html; ;"},
+		{name: "no Fetch Metadata over HTTPS", headers: http.Header{}, contentType: html},
+		{name: "no Fetch Metadata over plain HTTP", url: "http://www.example.com/", headers: http.Header{}, contentType: html, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			url := tt.url
+			if url == "" {
+				url = "https://www.example.com/"
+			}
+			req := httptest.NewRequest(http.MethodGet, url, nil)
+			req.Header = tt.headers
+			res := &http.Response{Header: http.Header{"Content-Type": {tt.contentType}}}
+
+			if got := isDocumentNavigation(req, res); got != tt.want {
+				t.Errorf("isDocumentNavigation() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func newTestFilter(t *testing.T, store *fakeStore) (*Filter, *fakeNetworkRules) {
 	t.Helper()
 	rules := &fakeNetworkRules{}
