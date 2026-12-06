@@ -7,20 +7,32 @@ export function nowebrtc(): void {
     return;
   }
 
-  const pc = (cfg: RTCConfiguration) => {
-    logger.log(`document tried to create an RTCPeerConnection with config: ${cfg}`);
-  };
   const noop = () => {};
-  pc.prototype = {
-    close: noop,
-    createDataChannel: noop,
-    createOffer: noop,
-    setRemoteDescription: noop,
-    toString: () => '[object RTCPeerConnection]',
-  };
+
+  class RTCPeerConnectionStub {
+    constructor(cfg?: RTCConfiguration) {
+      // Pass cfg as its own argument in the log method so DevTools shows the object, not "[object Object]".
+      logger.log('Document tried to create an RTCPeerConnection with config:', cfg);
+    }
+
+    close() {}
+
+    createDataChannel() {
+      return { close: noop, send: noop };
+    }
+
+    // Return Promises so pages that use await or .then() don't break.
+    createOffer() {
+      return Promise.resolve();
+    }
+
+    setRemoteDescription() {
+      return Promise.resolve();
+    }
+  }
 
   const old = window.RTCPeerConnection;
-  window.RTCPeerConnection = pc as unknown as typeof window.RTCPeerConnection;
+  window.RTCPeerConnection = RTCPeerConnectionStub as unknown as typeof window.RTCPeerConnection;
   if (old.prototype) {
     old.prototype.createDataChannel = () =>
       ({
