@@ -87,6 +87,8 @@ type App struct {
 	pendingRestartStart bool
 	// quitConfirmed is set once the user chose to quit despite a proxy stop error.
 	quitConfirmed atomic.Bool
+	// quitAsking is set while that choice is shown, so repeated quits don't open more dialogs.
+	quitAsking atomic.Bool
 }
 
 // NewApp initializes the app.
@@ -152,8 +154,12 @@ func (a *App) shouldQuit() bool {
 	if a.quitConfirmed.Load() {
 		return true
 	}
+	if a.quitAsking.Load() {
+		return false
+	}
 	log.Println("shutting down")
 	if err := a.StopProxy(); err != nil {
+		a.quitAsking.Store(true)
 		go a.confirmQuit(err)
 		return false
 	}
@@ -171,12 +177,14 @@ func (a *App) confirmQuit(err error) {
 		a.quitConfirmed.Store(true)
 		go d.app.Quit()
 	})
+	// Wails runs the cancel button's handler when the dialog is dismissed.
 	no := dialog.AddButton("No").OnClick(func() {
 		// The quit was cancelled; don't leave a relaunch armed for a
 		// later normal quit.
 		a.restartMu.Lock()
 		a.pendingRestart = false
 		a.restartMu.Unlock()
+		a.quitAsking.Store(false)
 	})
 	dialog.SetDefaultButton(yes).SetCancelButton(no).Show()
 }
