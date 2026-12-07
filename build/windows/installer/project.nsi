@@ -108,10 +108,11 @@ Section
     
     !insertmacro wails.files
 
-    # Installers up to v0.31.2 ran as admin and put the shortcuts in all-users locations.
-    # Remove them if they belong to this user's install, or upgrading leaves duplicates that
-    # break once Zen is uninstalled. Windows lets each user delete shared shortcuts. The old
-    # HKLM uninstall entry stays: deleting it needs admin rights.
+    # Installers up to v0.31.2 ran as admin and put the shortcuts and the uninstall entry in
+    # all-users locations. Remove them if they belong to this user's install, or upgrading
+    # leaves duplicates that break once Zen is uninstalled. Windows lets each user delete
+    # shared shortcuts. Deleting the HKLM entry needs admin rights, so it only works if the
+    # installer was run as admin; otherwise it fails silently and the entry stays.
     SetRegView 64
     ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
     ${If} $0 == "$\"$INSTDIR\uninstall.exe$\""
@@ -119,6 +120,7 @@ Section
         Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
         Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
         SetShellVarContext current
+        DeleteRegKey HKLM "${UNINST_KEY}"
     ${EndIf}
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
