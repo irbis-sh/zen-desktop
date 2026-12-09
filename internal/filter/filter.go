@@ -548,8 +548,9 @@ func isDocumentNavigation(req *http.Request, res *http.Response) bool {
 	// Reference: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Dest#directives
 	// Note: Although not explicitly stated in the spec, Fetch Metadata Request Headers are only included in requests sent to HTTPS endpoints.
 	if req.URL.Scheme == "https" {
-		secFetchDest := req.Header.Get("Sec-Fetch-Dest")
-		if secFetchDest != "document" && secFetchDest != "iframe" && !fetchmeta.IsServiceWorkerNavigation(req) {
+		dest := req.Header.Get("Sec-Fetch-Dest")
+		isPageLoad := dest == "document" || dest == "iframe" || fetchmeta.IsServiceWorkerNavigation(req)
+		if !isPageLoad {
 			return false
 		}
 	}
