@@ -35,6 +35,10 @@ describe('nowebrtc', () => {
     pc.close();
   });
 
+  test('stub stringifies like a real RTCPeerConnection', () => {
+    expect(String(new RTCPeerConnection())).toBe('[object RTCPeerConnection]');
+  });
+
   test('logs the configuration passed by the page', () => {
     const cfg = { iceServers: [] };
     new RTCPeerConnection(cfg);

@@ -11,7 +11,6 @@ export function nowebrtc(): void {
 
   class RTCPeerConnectionStub {
     constructor(cfg?: RTCConfiguration) {
-      // Pass cfg as its own argument in the log method so DevTools shows the object, not "[object Object]".
       logger.log('Document tried to create an RTCPeerConnection with config:', cfg);
     }
 
@@ -28,6 +27,10 @@ export function nowebrtc(): void {
 
     setRemoteDescription() {
       return Promise.resolve();
+    }
+
+    get [Symbol.toStringTag]() {
+      return 'RTCPeerConnection';
     }
   }
 
