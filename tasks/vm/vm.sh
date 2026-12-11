@@ -64,7 +64,7 @@ die() {
 # Reads the versions of the build tools from the same files CI reads them from.
 read_tool_versions() {
   GO_VERSION=$(sed -n 's/^go //p' "$REPO_ROOT/go.mod")
-  WAILS_VERSION=$(sed -n 's|.*github.com/wailsapp/wails/v2 \(v[^ ]*\).*|\1|p' "$REPO_ROOT/go.mod")
+  WAILS_VERSION=$(sed -n 's|.*github.com/wailsapp/wails/v3 \(v[^ ]*\).*|\1|p' "$REPO_ROOT/go.mod")
   NODE_VERSION=$(sed -n 's/.*"node": *">=\([0-9.]*\)".*/\1/p' "$REPO_ROOT/frontend/package.json")
 }
 

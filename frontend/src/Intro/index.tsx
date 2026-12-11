@@ -5,8 +5,8 @@ import { useTranslation } from 'react-i18next';
 import './index.css';
 import { StartStopButton } from '@/components/StartStopButton';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetFilterListsByLocales } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
+import { GetFilterListsByLocales } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 import { ConnectScreen } from './ConnectScreen';
 import { FilterListsScreen } from './FilterListsScreen';

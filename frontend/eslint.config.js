@@ -10,7 +10,7 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   {
-    ignores: ['node_modules/', 'wailsjs/', 'dist/', '*.config.js', '*.config.ts'],
+    ignores: ['node_modules/', 'bindings/', 'dist/', '*.config.js', '*.config.ts'],
   },
   eslint.configs.recommended,
   tseslint.configs.strict,
@@ -59,7 +59,7 @@ export default defineConfig(
         {
           alias: {
             '@': './src',
-            wails: './wailsjs',
+            wails: './bindings/github.com/irbis-sh/zen-desktop/internal',
           },
         },
       ],

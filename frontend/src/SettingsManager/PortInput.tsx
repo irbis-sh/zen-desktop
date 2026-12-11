@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { useDebouncedCallback } from 'use-debounce';
 
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetPort, SetPort } from 'wails/go/config/Config';
+import { GetPort, SetPort } from 'wails/config/config';
 
 export function PortInput() {
   const { t } = useTranslation();

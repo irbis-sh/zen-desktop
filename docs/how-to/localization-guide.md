@@ -31,8 +31,8 @@ Follow [these instructions](https://docs.github.com/en/pull-requests/collaborati
 
 ### Step 2: Set up your development environment
 
-1. Install Go, Node.js with npm, Wails, and optionally Task as described in [requirements.md](../reference/requirements.md)
-2. In the project root directory, run `wails dev` (or `task` if you have Task installed) to start the development server
+1. Install Go, Node.js with npm, Wails, and Task as described in [requirements.md](../reference/requirements.md)
+2. In the project root directory, run `task dev` to start the development server
 
 ### Step 3: Create new translation files
 

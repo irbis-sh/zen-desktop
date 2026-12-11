@@ -6,6 +6,10 @@ vars:
     sh: git describe --tags --always --abbrev=0
   INSTANCE_ID:
     sh: node -e 'const {randomUUID}=require("node:crypto");console.log(randomUUID());'
+  RELEASE_LDFLAGS: >-
+    -s -w
+    -X github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}
+    -X github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}
 
 tasks:
   prod:
@@ -43,12 +47,58 @@ tasks:
   app:
     desc: Build the .app application bundle. The .app file will be placed in the build/bin directory.
     cmds:
-      - wails build -platform "darwin/{{default .ARCH64 .ARCH}}" -m -skipbindings -ldflags "-X 'github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}' -X 'github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}'" -tags prod
+      - task: :frontend:build
+      - task: bundle
+        vars:
+          TAGS: production,prod
+          LDFLAGS: '{{.RELEASE_LDFLAGS}}'
 
   app-noupdate:
     desc: Build the .app application bundle with self-updates disabled. The .app file will be placed in the build/bin directory.
     cmds:
-      - wails build -platform "darwin/{{default .ARCH64 .ARCH}}" -m -skipbindings -ldflags "-X 'github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}' -X 'github.com/irbis-sh/zen-desktop/internal/constants.InstanceID={{.INSTANCE_ID}}' -X 'github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true'" -tags prod
+      - task: :frontend:build
+      - task: bundle
+        vars:
+          TAGS: production,prod
+          LDFLAGS: '{{.RELEASE_LDFLAGS}} -X github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true'
+
+  dev:
+    cmds:
+      - task: bundle
+        vars:
+          TAGS: '{{if ne .LIVE "true"}}production{{end}}'
+          PLIST: '{{if eq .LIVE "true"}}Info.dev.plist{{else}}Info.plist{{end}}'
+          BUNDLE: '{{if eq .LIVE "true"}}Zen.dev.app{{else}}Zen.app{{end}}'
+
+  run:
+    cmd: build/bin/Zen.dev.app/Contents/MacOS/Zen
+
+  bundle:
+    internal: true
+    vars:
+      BUNDLE: '{{.BUNDLE | default "Zen.app"}}'
+      PLIST: '{{.PLIST | default "Info.plist"}}'
+    env:
+      GOARCH: '{{default .ARCH64 .ARCH}}'
+      CGO_ENABLED: '1'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      CGO_CFLAGS: '-mmacosx-version-min=13.0'
+      CGO_LDFLAGS: '-mmacosx-version-min=13.0'
+    cmds:
+      - rm -rf "build/bin/{{.BUNDLE}}"
+      - mkdir -p "build/bin/{{.BUNDLE}}/Contents/MacOS" "build/bin/{{.BUNDLE}}/Contents/Resources"
+      - cp "build/darwin/{{.PLIST}}" "build/bin/{{.BUNDLE}}/Contents/Info.plist"
+      - plutil -insert CFBundleVersion -string "{{.PRODUCT_VERSION}}" "build/bin/{{.BUNDLE}}/Contents/Info.plist"
+      - plutil -insert CFBundleShortVersionString -string "{{.PRODUCT_VERSION}}" "build/bin/{{.BUNDLE}}/Contents/Info.plist"
+      - >-
+        wails3 generate icons -input build/appicon.png
+        -macfilename "build/bin/{{.BUNDLE}}/Contents/Resources/iconfile.icns"
+        -windowsfilename build/bin/icon.ico
+      - >-
+        go build -mod=readonly -trimpath {{if .TAGS}}-tags "{{.TAGS}}"{{end}}
+        {{if .LDFLAGS}}-ldflags "{{.LDFLAGS}}"{{end}}
+        -o "build/bin/{{.BUNDLE}}/Contents/MacOS/Zen" .
+      - codesign --force --sign - "build/bin/{{.BUNDLE}}"
 
   app-signed-ci:
     desc: Build and sign the .app bundle without notarising it. Only recommended for use in CI/CD pipelines.

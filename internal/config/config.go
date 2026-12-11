@@ -35,29 +35,12 @@ const (
 	UpdatePolicyDisabled  UpdatePolicyType = "disabled"
 )
 
-var UpdatePolicyEnum = []struct {
-	Value  UpdatePolicyType
-	TSName string
-}{
-	{UpdatePolicyAutomatic, "AUTOMATIC"},
-	{UpdatePolicyPrompt, "PROMPT"},
-	{UpdatePolicyDisabled, "DISABLED"},
-}
-
 type RoutingMode string
 
 const (
 	RoutingModeBlocklist RoutingMode = "blocklist"
 	RoutingModeAllowlist RoutingMode = "allowlist"
 )
-
-var RoutingModeEnum = []struct {
-	Value  RoutingMode
-	TSName string
-}{
-	{RoutingModeBlocklist, "BLOCKLIST"},
-	{RoutingModeAllowlist, "ALLOWLIST"},
-}
 
 type RoutingConfig struct {
 	Mode     RoutingMode `json:"mode"`
@@ -73,14 +56,6 @@ const (
 	// KeyStorageHardware keeps the key in the Secure Enclave (macOS) or the TPM (Windows).
 	KeyStorageHardware KeyStorageType = "hardware"
 )
-
-var KeyStorageEnum = []struct {
-	Value  KeyStorageType
-	TSName string
-}{
-	{KeyStorageDisk, "DISK"},
-	{KeyStorageHardware, "HARDWARE"},
-}
 
 type FilterListType string
 
