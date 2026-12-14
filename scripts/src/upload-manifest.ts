@@ -14,7 +14,7 @@ import { marked } from 'marked';
 import { convert } from 'html-to-text';
 import semver from 'semver';
 
-const GITHUB_REPO_OWNER = 'ZenPrivacy';
+const GITHUB_REPO_OWNER = 'irbis-sh';
 const GITHUB_REPO = 'zen-desktop';
 const PLATFORM_ASSETS = {
   darwin: {
