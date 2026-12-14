@@ -41,7 +41,7 @@ type ruleModifiers struct {
 	blocksNavigations bool
 	important         bool
 
-	conditions []rulemodifiers.ConditionModifier // domain, method, third-party, header
+	conditions []rulemodifiers.ConditionModifier // domain, denyallow, method, third-party, header
 	actions    []rulemodifiers.ActionModifier
 	queries    []rulemodifiers.QueryModifier
 }
@@ -151,6 +151,8 @@ func (rm *Rule) ParseModifiers(modifiers []string) error {
 			switch name {
 			case "domain":
 				modifier = &rulemodifiers.DomainModifier{}
+			case "denyallow":
+				modifier = &rulemodifiers.DenyAllowModifier{}
 			case "method":
 				modifier = &rulemodifiers.MethodModifier{}
 			case "removeparam":
