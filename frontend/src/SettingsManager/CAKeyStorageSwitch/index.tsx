@@ -1,4 +1,5 @@
 import { Button, Dialog, DialogBody, DialogFooter, FormGroup, Switch, Tag, Tooltip } from '@blueprintjs/core';
+import { System } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,10 +8,9 @@ import './index.css';
 import { BrowserLink } from '@/common/BrowserLink';
 import { AppToaster } from '@/common/toaster';
 import { ProxyState } from '@/types';
-import { HardwareKeyUnavailableReason, SetCAKeyStorage } from 'wails/go/app/App';
-import { GetKeyStorage } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
-import { Environment } from 'wails/runtime';
+import { HardwareKeyUnavailableReason, SetCAKeyStorage } from 'wails/app/app';
+import { GetKeyStorage } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 const DOCS_URL = 'https://docs.irbis.sh/docs/zen/explanation/hardware-ca-key/';
 
@@ -22,7 +22,7 @@ export function CAKeyStorageSwitch({ proxyState }: CAKeyStorageSwitchProps) {
   const { t } = useTranslation();
   const [state, setState] = useState({
     platform: '',
-    storage: config.KeyStorageType.DISK,
+    storage: config.KeyStorageType.KeyStorageDisk,
     unavailableReason: '',
     isOpen: false,
     loading: false,
@@ -30,7 +30,7 @@ export function CAKeyStorageSwitch({ proxyState }: CAKeyStorageSwitchProps) {
 
   useEffect(() => {
     (async () => {
-      const [{ platform }, storage] = await Promise.all([Environment(), GetKeyStorage()]);
+      const [{ OS: platform }, storage] = await Promise.all([System.Environment(), GetKeyStorage()]);
       setState((state) => ({ ...state, platform, storage }));
     })();
     // The first probe can take a second on Windows, so the switch renders without waiting for it.
@@ -46,7 +46,7 @@ export function CAKeyStorageSwitch({ proxyState }: CAKeyStorageSwitchProps) {
     return null;
   }
 
-  const hardware = state.storage === config.KeyStorageType.HARDWARE;
+  const hardware = state.storage === config.KeyStorageType.KeyStorageHardware;
   let disabledReason: string | undefined;
   if (proxyState !== 'off') {
     disabledReason = t('settings.caKeyStorage.stopProxyTooltip');
@@ -58,7 +58,7 @@ export function CAKeyStorageSwitch({ proxyState }: CAKeyStorageSwitchProps) {
   async function regenerate() {
     setState((state) => ({ ...state, loading: true }));
     try {
-      await SetCAKeyStorage(hardware ? config.KeyStorageType.DISK : config.KeyStorageType.HARDWARE);
+      await SetCAKeyStorage(hardware ? config.KeyStorageType.KeyStorageDisk : config.KeyStorageType.KeyStorageHardware);
     } catch (err) {
       AppToaster.show({
         message: t('settings.caKeyStorage.errorMessage', { error: err }),

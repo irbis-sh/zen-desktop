@@ -1,7 +1,7 @@
 import { Trans, useTranslation } from 'react-i18next';
 
 import { FilterListItem } from '@/FilterLists';
-import { config } from 'wails/go/models';
+import * as config from 'wails/config/models';
 
 interface FilterListsScreenProps {
   filterLists: config.FilterList[];

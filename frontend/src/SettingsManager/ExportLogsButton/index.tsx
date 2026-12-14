@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
-import { OpenLogsDirectory } from 'wails/go/app/App';
+import { OpenLogsDirectory } from 'wails/app/app';
 
 export function ExportLogsButton() {
   const [loading, setLoading] = useState(false);

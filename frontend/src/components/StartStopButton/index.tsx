@@ -1,12 +1,12 @@
 import { Button } from '@blueprintjs/core';
+import { Events } from '@wailsio/runtime';
 import { useEffect } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { BrowserLink } from '@/common/BrowserLink';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { StartProxy, StopProxy } from 'wails/go/app/App';
-import { EventsOn } from 'wails/runtime/runtime';
+import { StartProxy, StopProxy } from 'wails/app/app';
 
 import './index.css';
 
@@ -35,7 +35,7 @@ export function StartStopButton() {
   const { proxyState, setProxyState } = useProxyState();
 
   useEffect(() => {
-    const cancel = EventsOn(PROXY_CHANNEL, (action: ProxyAction) => {
+    const cancel = Events.On(PROXY_CHANNEL, ({ data: action }: { data: ProxyAction }) => {
       switch (action.kind) {
         case ProxyActionKind.Starting:
           setProxyState('loading');

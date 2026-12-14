@@ -41,7 +41,9 @@ jobs:
         run: go version
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev
+          echo 'GOFLAGS=-tags=gtk3' >> "$GITHUB_ENV"
       - name: Create placeholder asset
         # go:embed in main.go requires the directory to exist and be non-empty
         run: |

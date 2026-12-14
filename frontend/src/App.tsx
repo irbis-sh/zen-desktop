@@ -1,13 +1,13 @@
 import { Button, ButtonGroup, Classes, FocusStyleManager, NonIdealState } from '@blueprintjs/core';
+import { Events } from '@wailsio/runtime';
 import { useState, useEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import './App.css';
 
-import { RestartApplication } from 'wails/go/app/App';
-import { GetFirstLaunch } from 'wails/go/config/Config';
-import { EventsOn } from 'wails/runtime/runtime';
+import { RestartApplication } from 'wails/app/app';
+import { GetFirstLaunch } from 'wails/config/config';
 
 import { ThemeType, useTheme } from './common/ThemeManager';
 import { AppToaster } from './common/toaster';
@@ -31,7 +31,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const cancel = EventsOn('app:update', (action: { kind: string }) => {
+    const cancel = Events.On('app:update', ({ data: action }: { data: { kind: string } }) => {
       if (action.kind === 'updateAvailable') {
         AppToaster.show({
           message: t('app.update.updateAvailable'),

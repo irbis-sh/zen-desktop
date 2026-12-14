@@ -21,7 +21,7 @@ const (
 	DNSServerCustom     DNSServer = "custom"
 )
 
-// DNSServerEnum binds DNSServer to the frontend.
+// DNSServerEnum lists the known DNS servers.
 var DNSServerEnum = []struct {
 	Value  DNSServer
 	TSName string

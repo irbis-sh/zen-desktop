@@ -1,7 +1,5 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
 
-import { WindowSetDarkTheme, WindowSetLightTheme, WindowSetSystemDefaultTheme } from 'wails/runtime/runtime';
-
 export enum ThemeType {
   SYSTEM = 'system',
   LIGHT = 'light',
@@ -61,15 +59,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(STORAGE_KEY, newTheme);
     switch (newTheme) {
       case ThemeType.LIGHT:
-        WindowSetLightTheme();
         setEffectiveTheme(ThemeType.LIGHT);
         break;
       case ThemeType.DARK:
-        WindowSetDarkTheme();
         setEffectiveTheme(ThemeType.DARK);
         break;
       default:
-        WindowSetSystemDefaultTheme();
         setEffectiveTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? ThemeType.DARK : ThemeType.LIGHT);
     }
   };

@@ -6,7 +6,7 @@ import './index.css';
 
 import { AppToaster } from '@/common/toaster';
 import { ProxyState } from '@/types';
-import { UninstallCA } from 'wails/go/app/App';
+import { UninstallCA } from 'wails/app/app';
 
 export interface UninstallCADialogProps {
   proxyState: ProxyState;

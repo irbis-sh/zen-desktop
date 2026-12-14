@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
-import { ExportCustomFilterLists } from 'wails/go/app/App';
+import { ExportCustomFilterLists } from 'wails/app/app';
 
 export function ExportFilterList() {
   const { t } = useTranslation();

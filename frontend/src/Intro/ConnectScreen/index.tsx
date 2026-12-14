@@ -1,4 +1,5 @@
 import { Button, Card, Divider } from '@blueprintjs/core';
+import { Browser } from '@wailsio/runtime';
 import { Trans, useTranslation } from 'react-i18next';
 
 import BlueSkyLogo from '@/assets/icons/bluesky.svg';
@@ -7,7 +8,6 @@ import GithubIcon from '@/assets/icons/github.svg';
 import OpenCollectiveIcon from '@/assets/icons/osc.svg';
 import RedditIcon from '@/assets/icons/reddit.svg';
 import { SOCIAL_LINKS } from '@/constants/urls';
-import { BrowserOpenURL } from 'wails/runtime/runtime';
 
 import './index.css';
 
@@ -35,24 +35,24 @@ export function ConnectScreen() {
 
         <div className="social-links-grid">
           <div className="social-row">
-            <Button fill onClick={() => BrowserOpenURL(SOCIAL_LINKS.GITHUB)} className="social-button">
+            <Button fill onClick={() => Browser.OpenURL(SOCIAL_LINKS.GITHUB)} className="social-button">
               <img src={GithubIcon} className="social-icon" alt="GitHub" />
               GitHub
             </Button>
 
-            <Button fill onClick={() => BrowserOpenURL(SOCIAL_LINKS.BLUESKY)} className="social-button">
+            <Button fill onClick={() => Browser.OpenURL(SOCIAL_LINKS.BLUESKY)} className="social-button">
               <img src={BlueSkyLogo} className="social-icon" alt="Bluesky" />
               Bluesky
             </Button>
           </div>
 
           <div className="social-row">
-            <Button fill onClick={() => BrowserOpenURL(SOCIAL_LINKS.REDDIT)} className="social-button">
+            <Button fill onClick={() => Browser.OpenURL(SOCIAL_LINKS.REDDIT)} className="social-button">
               <img src={RedditIcon} className="social-icon" alt="Reddit" />
               Reddit
             </Button>
 
-            <Button fill onClick={() => BrowserOpenURL(SOCIAL_LINKS.DISCORD)} className="social-button">
+            <Button fill onClick={() => Browser.OpenURL(SOCIAL_LINKS.DISCORD)} className="social-button">
               <img src={DiscordIcon} className="social-icon" alt="Discord" />
               Discord
             </Button>
@@ -64,7 +64,7 @@ export function ConnectScreen() {
         <p>{t('intro.connect.donateText')}</p>
         <Button
           icon={<img src={OpenCollectiveIcon} className="social-icon" alt="Open Collective" />}
-          onClick={() => BrowserOpenURL(SOCIAL_LINKS.OPEN_COLLECTIVE)}
+          onClick={() => Browser.OpenURL(SOCIAL_LINKS.OPEN_COLLECTIVE)}
         >
           Open Collective
         </Button>

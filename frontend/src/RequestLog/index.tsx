@@ -1,8 +1,8 @@
 import { CardList, Card, Tag, Collapse, Intent, CompoundTag, HTMLTable } from '@blueprintjs/core';
+import { Events } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { EventsOn } from 'wails/runtime';
 import './index.css';
 
 interface Rule {
@@ -43,7 +43,7 @@ export function RequestLog() {
   const [logs, setLogs] = useState<FilterAction[]>([]);
 
   useEffect(() => {
-    const cancel = EventsOn('filter:action', (action: Omit<FilterAction, 'id' | 'createdAt'>) => {
+    const cancel = Events.On('filter:action', ({ data: action }: { data: Omit<FilterAction, 'id' | 'createdAt'> }) => {
       setLogs((logs) =>
         [
           {

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
-import { IsEnabled, Enable, Disable } from 'wails/go/autostart/Manager';
+import { IsEnabled, Enable, Disable } from 'wails/autostart/manager';
 
 export function AutostartSwitch() {
   const { t } = useTranslation();

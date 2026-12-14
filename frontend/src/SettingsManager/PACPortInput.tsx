@@ -5,7 +5,7 @@ import { useDebouncedCallback } from 'use-debounce';
 
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetPACPort, SetPACPort } from 'wails/go/config/Config';
+import { GetPACPort, SetPACPort } from 'wails/config/config';
 
 export function PACPortInput() {
   const { t } = useTranslation();

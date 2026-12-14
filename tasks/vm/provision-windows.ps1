@@ -53,7 +53,7 @@ Invoke-Installer (Get-Download "https://github.com/git-for-windows/git/releases/
 # The installers changed PATH in the registry; this process still has the old one.
 $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 
-go install "github.com/wailsapp/wails/v2/cmd/wails@$WailsVersion"
+go install "github.com/wailsapp/wails/v3/cmd/wails3@$WailsVersion"
 if ($LASTEXITCODE -ne 0) { throw 'go install wails failed' }
 go install github.com/go-task/task/v3/cmd/task@latest
 if ($LASTEXITCODE -ne 0) { throw 'go install task failed' }

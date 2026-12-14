@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
-import { GetUpdatePolicy, SetUpdatePolicy } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
+import { GetUpdatePolicy, SetUpdatePolicy } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 export function AutoupdateSwitch() {
   const { t } = useTranslation();
@@ -16,7 +16,7 @@ export function AutoupdateSwitch() {
     (async () => {
       const policy = await GetUpdatePolicy();
       setState({
-        enabled: policy === config.UpdatePolicyType.AUTOMATIC,
+        enabled: policy === config.UpdatePolicyType.UpdatePolicyAutomatic,
       });
     })();
   }, []);
@@ -24,7 +24,7 @@ export function AutoupdateSwitch() {
   async function disable() {
     setState((state) => ({ ...state, loading: true }));
     try {
-      await SetUpdatePolicy(config.UpdatePolicyType.DISABLED);
+      await SetUpdatePolicy(config.UpdatePolicyType.UpdatePolicyDisabled);
     } catch (err) {
       AppToaster.show({
         message: t('settings.updates.disableError', { error: err }),
@@ -39,7 +39,7 @@ export function AutoupdateSwitch() {
   async function enable() {
     setState((state) => ({ ...state, loading: true }));
     try {
-      await SetUpdatePolicy(config.UpdatePolicyType.AUTOMATIC);
+      await SetUpdatePolicy(config.UpdatePolicyType.UpdatePolicyAutomatic);
     } catch (err) {
       AppToaster.show({
         message: t('settings.updates.enableError', { error: err }),

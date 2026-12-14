@@ -10,13 +10,13 @@
   makeDesktopItem,
   gtk3,
   webkitgtk_4_1,
+  libx11,
   glib-networking,
-  libayatana-appindicator,
   nss,
 }:
 
 let
-  version = (lib.importJSON ../wails.json).info.productVersion;
+  version = lib.removeSuffix "\n" (builtins.readFile ../build/version.txt);
 
   frontend = buildNpmPackage {
     pname = "zen-frontend";
@@ -50,7 +50,7 @@ in
   # go.mod would change the hash without touching go.mod or go.sum, and the
   # Nix workflow would not catch it.
   proxyVendor = true;
-  vendorHash = "sha256-1TqQFirpiUG3XdB0JuGkQSo+STzum0q2uZ5yl6D72TQ=";
+  vendorHash = "sha256-DVVapht1t4mlJBDUX1NZHlNdNvtscPhUSuXEixOLWJk=";
 
   nativeBuildInputs = [
     pkg-config
@@ -61,16 +61,14 @@ in
   buildInputs = [
     gtk3
     webkitgtk_4_1
+    libx11
     glib-networking
   ];
 
-  # The tag set a production `wails build` would use: `desktop` and `production`
-  # come from the wails CLI itself, `prod` and `webkit2_41` from the repo's build tasks.
   tags = [
-    "desktop"
     "production"
     "prod"
-    "webkit2_41"
+    "gtk3"
   ];
 
   ldflags = [
@@ -122,8 +120,6 @@ in
 
   preFixup = ''
     gappsWrapperArgs+=(
-      # The tray support dlopens libayatana-appindicator3.so.1 (internal/systray/systray_linux.c).
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libayatana-appindicator ]}
       # certutil is required for installing the root CA into NSS databases,
       # the only trust path available on systems without an FHS trust store.
       --prefix PATH : ${lib.makeBinPath [ nss.tools ]}

@@ -6,8 +6,8 @@ import { useDebouncedCallback } from 'use-debounce';
 import { AppToaster } from '@/common/toaster';
 import { useDNSStatus } from '@/common/useDNSStatus';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetDNS, SetDNSCustomURL, SetDNSServer, SetDNSSystemDomains } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
+import { GetDNS, SetDNSCustomURL, SetDNSServer, SetDNSSystemDomains } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 const { DNSServer } = config;
 
@@ -24,7 +24,7 @@ export function DNSSettings() {
       const dns = await GetDNS();
       // A config without "dns" has an empty server, and a hand-edited one can hold anything. The backend uses the OS
       // resolver for both, so the page shows Off.
-      setServer(Object.values(DNSServer).includes(dns.server) ? dns.server : DNSServer.SYSTEM);
+      setServer(dns.server && Object.values(DNSServer).includes(dns.server) ? dns.server : DNSServer.DNSServerSystem);
       setCustomURL(dns.customURL);
       setSystemDomains((dns.systemDomains ?? []).join('\n'));
     })();
@@ -75,7 +75,7 @@ export function DNSSettings() {
     { flushOnExit: true },
   );
 
-  const selected = server ?? DNSServer.SYSTEM;
+  const selected = server ?? DNSServer.DNSServerSystem;
   const disabled = server === null || isProxyRunning;
   const stopProxyTooltip = t('common.stopProxyToModify') as string;
 
@@ -98,21 +98,20 @@ export function DNSSettings() {
             value={selected}
             onChange={(e) => void selectServer(e.currentTarget.value as config.DNSServer)}
             disabled={disabled}
-            // models.ts sorts the enum's members by name, so the order is set here.
             options={[
-              { value: DNSServer.SYSTEM, label: t('dnsSettings.off') },
-              { value: DNSServer.QUAD9, label: 'Quad9' },
-              { value: DNSServer.QUAD9_ECS, label: 'Quad9 (ECS)' },
-              { value: DNSServer.CLOUDFLARE, label: 'Cloudflare' },
-              { value: DNSServer.GOOGLE, label: 'Google' },
-              { value: DNSServer.OPENDNS, label: 'OpenDNS' },
-              { value: DNSServer.CUSTOM, label: t('dnsSettings.custom') },
+              { value: DNSServer.DNSServerSystem, label: t('dnsSettings.off') },
+              { value: DNSServer.DNSServerQuad9, label: 'Quad9' },
+              { value: DNSServer.DNSServerQuad9ECS, label: 'Quad9 (ECS)' },
+              { value: DNSServer.DNSServerCloudflare, label: 'Cloudflare' },
+              { value: DNSServer.DNSServerGoogle, label: 'Google' },
+              { value: DNSServer.DNSServerOpenDNS, label: 'OpenDNS' },
+              { value: DNSServer.DNSServerCustom, label: t('dnsSettings.custom') },
             ]}
           />
         </Tooltip>
       </FormGroup>
 
-      {selected === DNSServer.CUSTOM && (
+      {selected === DNSServer.DNSServerCustom && (
         <FormGroup
           helperText={customURLInvalid && <span id="dnsCustomURLError">{t('dnsSettings.customURLInvalid')}</span>}
           intent={customURLInvalid ? 'danger' : 'none'}
@@ -145,7 +144,7 @@ export function DNSSettings() {
 
       <DNSStatusCallout />
 
-      {selected !== DNSServer.SYSTEM && (
+      {selected !== DNSServer.DNSServerSystem && (
         <FormGroup
           label={t('dnsSettings.systemDomainsLabel')}
           labelFor="dnsSystemDomains"

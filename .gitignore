@@ -1,4 +1,6 @@
 build/bin
+/zen_windows_*.syso
+/build/windows/installer/MicrosoftEdgeWebview2Setup.exe
 build/windows/installer/wails_tools.nsh
 node_modules
 frontend/dist

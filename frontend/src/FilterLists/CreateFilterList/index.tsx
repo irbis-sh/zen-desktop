@@ -5,8 +5,8 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { FilterListType } from '@/FilterLists/types';
-import { AddFilterList } from 'wails/go/config/Config';
+import { AddFilterList } from 'wails/config/config';
+import { FilterListType } from 'wails/config/models';
 import './index.css';
 
 export function CreateFilterList({ onAdd }: { onAdd: () => void }) {
@@ -83,7 +83,7 @@ export function CreateFilterList({ onAdd }: { onAdd: () => void }) {
               await AddFilterList({
                 url,
                 name,
-                type: FilterListType.CUSTOM,
+                type: FilterListType.FilterListTypeCustom,
                 enabled: true,
                 trusted,
                 locales: [], // FIX: this is a dirty fix, rewrite by making AddFilterList accept a custom struct.
