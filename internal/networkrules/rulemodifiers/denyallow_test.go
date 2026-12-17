@@ -21,6 +21,7 @@ func TestDenyAllowModifierParse(t *testing.T) {
 		{"trailing separator", "denyallow=x.com|", true},
 		{"negated entry", "denyallow=~x.com", true},
 		{"wildcard entry", "denyallow=x.*", true},
+		{"leading wildcard entry", "denyallow=*.x.com", true},
 		{"regexp entry", `denyallow=/x\.com/`, true},
 	}
 

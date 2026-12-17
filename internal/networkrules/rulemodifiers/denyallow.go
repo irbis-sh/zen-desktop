@@ -30,7 +30,7 @@ func (m *DenyAllowModifier) Parse(modifier string) error {
 			return errors.New("empty denyallow entry")
 		case strings.HasPrefix(entry, "~"):
 			return fmt.Errorf("negated denyallow entry %q", entry)
-		case strings.HasSuffix(entry, ".*"):
+		case strings.Contains(entry, "*"):
 			return fmt.Errorf("wildcard denyallow entry %q", entry)
 		case strings.HasPrefix(entry, "/"):
 			return fmt.Errorf("regexp denyallow entry %q", entry)
