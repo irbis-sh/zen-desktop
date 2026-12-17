@@ -72,6 +72,7 @@ func TestParseModifiers(t *testing.T) {
 		var r Rule
 		err := r.ParseModifiers([]string{
 			"domain=example.com",
+			"denyallow=example.org",
 			"method=get",
 			"third-party",
 			"header=set-cookie",
@@ -101,6 +102,7 @@ func TestParseModifiers(t *testing.T) {
 				contenttype.Object|contenttype.Script|contenttype.Stylesheet|contenttype.Media|contenttype.Other),
 			[]string{
 				"*rulemodifiers.DomainModifier",
+				"*rulemodifiers.DenyAllowModifier",
 				"*rulemodifiers.MethodModifier",
 				"*rulemodifiers.ThirdPartyModifier",
 				"*rulemodifiers.HeaderModifier",
