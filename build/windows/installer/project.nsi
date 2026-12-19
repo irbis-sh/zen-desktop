@@ -28,7 +28,9 @@ Unicode true
 ## !define PRODUCT_EXECUTABLE  "Application.exe"      # Default "${INFO_PROJECTNAME}.exe"
 ## !define UNINST_KEY_NAME     "UninstKeyInRegistry"  # Default "${INFO_COMPANYNAME}${INFO_PRODUCTNAME}"
 ####
-## !define REQUEST_EXECUTION_LEVEL "user"            # Default "admin"  see also https://nsis.sourceforge.io/Docs/Chapter4.html
+## Install for the current user only. Zen lives in the user's profile and needs no admin rights.
+!define REQUEST_EXECUTION_LEVEL "user"
+!define WAILS_INSTALL_SCOPE "user"
 ####
 ## Include the wails tools
 ####
@@ -105,6 +107,21 @@ Section
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
+
+    # Installers up to v0.31.2 ran as admin and put the shortcuts and the uninstall entry in
+    # all-users locations. Remove them if they belong to this user's install, or upgrading
+    # leaves duplicates that break once Zen is uninstalled. Windows lets each user delete
+    # shared shortcuts. Deleting the HKLM entry needs admin rights, so it only works if the
+    # installer was run as admin; otherwise it fails silently and the entry stays.
+    SetRegView 64
+    ReadRegStr $0 HKLM "${UNINST_KEY}" "UninstallString"
+    ${If} $0 == "$\"$INSTDIR\uninstall.exe$\""
+        SetShellVarContext all
+        Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
+        Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+        SetShellVarContext current
+        DeleteRegKey HKLM "${UNINST_KEY}"
+    ${EndIf}
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
