@@ -24,7 +24,7 @@ let
 
     src = ../frontend;
     nodejs = nodejs_24;
-    npmDepsHash = "sha256-4yfSedOJeWqrHTtOOQcKszKG+v54iiWTYA72Ok7Z8Pg=";
+    npmDepsHash = "sha256-aC30/uqcq1gRoGEzIZ+jzmkKpAcb8J0DaZ7KcxmKxFo=";
     # react-popper, pulled in by Blueprint, only accepts React up to 18. A plain
     # npm ci warns about it online, but in the sandbox it tries to fetch react's
     # package metadata to re-resolve the peer and fails with ENOTCACHED.
