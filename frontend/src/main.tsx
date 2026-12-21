@@ -8,6 +8,7 @@ import { ProxyStateProvider } from './context/ProxyStateContext';
 import ErrorBoundary from './ErrorBoundary';
 import { initI18n } from './i18n';
 import './styles/style.css';
+import { TrayPanel } from './TrayPanel';
 
 (function polyfillCountryFlagEmojis() {
   if (!isEmojiSupported('😊') || isEmojiSupported('🇨🇭')) {
@@ -41,7 +42,8 @@ async function bootstrap() {
       <ErrorBoundary>
         <ProxyStateProvider>
           <ThemeProvider>
-            <App />
+            {/* The tray panel is this page in a second window, opened at #tray. */}
+            {window.location.hash === '#tray' ? <TrayPanel /> : <App />}
           </ThemeProvider>
         </ProxyStateProvider>
       </ErrorBoundary>

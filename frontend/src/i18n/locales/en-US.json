@@ -242,5 +242,14 @@
     "stop": "Stop",
     "stopError": "Failed to stop proxy: {{error}}",
     "unsupportedDEGuide": "Automatic system proxy configuration is currently only supported on GNOME and KDE.<br />Please follow <guide-link>this guide</guide-link> to set the proxy on a per-app basis."
+  },
+  "trayPanel": {
+    "open": "Open Zen",
+    "quit": "Quit Zen",
+    "status": {
+      "loading": "Working…",
+      "off": "Protection is off",
+      "on": "Protection is on"
+    }
   }
 }

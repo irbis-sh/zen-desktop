@@ -22,8 +22,10 @@ import (
 var trayIcon []byte
 
 type desktop struct {
-	app        *application.App
-	window     *application.WebviewWindow
+	app    *application.App
+	window *application.WebviewWindow
+	// windowURL is the frontend's address, which the tray panel loads too.
+	windowURL  string
 	protection *application.MenuItem
 	// protectionOn is whether the protection item reads "Stop".
 	protectionOn atomic.Bool
@@ -98,6 +100,7 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		// Keep the packaged WebKit origin used by v2 so localStorage retains the theme.
 		windowURL = "wails://wails/"
 	}
+	d.windowURL = windowURL
 	d.window = d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		URL:           windowURL,
 		Name:          "main",
@@ -180,6 +183,17 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	return nil
 }
 
+// ShowWindow opens the main window. The tray panel calls it.
+func (a *App) ShowWindow() {
+	a.desktop.showWindow()
+}
+
+// IsProxyRunning reports whether the proxy is running. The tray panel asks when it
+// loads, since it can be created after the events that told the main window.
+func (a *App) IsProxyRunning() bool {
+	return a.desktop.protectionOn.Load()
+}
+
 func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
 	start, hidden := parseLaunchArgs(data.Args)
 	if !hidden {
@@ -212,6 +226,8 @@ func (d *desktop) setTrayVisible(visible bool) {
 	switch runtime.GOOS {
 	case "darwin":
 		tray.SetTemplateIcon(trayIcon)
+		// A left click opens the panel. A right click still opens the menu.
+		tray.AttachWindow(d.newTrayPanel()).WindowOffset(6)
 	case "windows":
 		tray.SetIcon(trayIcon).OnClick(tray.ShowMenu)
 	case "linux":
@@ -222,6 +238,28 @@ func (d *desktop) setTrayVisible(visible bool) {
 		tray.SetIcon(trayIcon).OnClick(d.showWindow)
 	}
 	d.tray = tray
+}
+
+// newTrayPanel creates the window that opens under the menu bar item: the frontend's
+// tray view, which has no frame and hides when it loses focus.
+func (d *desktop) newTrayPanel() *application.WebviewWindow {
+	return d.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:            "tray",
+		URL:             d.windowURL + "#tray",
+		Width:           280,
+		Height:          372,
+		Frameless:       true,
+		DisableResize:   true,
+		AlwaysOnTop:     true,
+		Hidden:          true,
+		HideOnFocusLost: true,
+		HideOnEscape:    true,
+		// Over full-screen apps and on every Space, as menu bar panels are.
+		Mac: application.MacWindow{
+			CollectionBehavior: application.MacWindowCollectionBehaviorCanJoinAllSpaces |
+				application.MacWindowCollectionBehaviorFullScreenAuxiliary,
+		},
+	})
 }
 
 func (d *desktop) onWindowClosing(event *application.WindowEvent) {
