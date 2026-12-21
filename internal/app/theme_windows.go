@@ -13,8 +13,7 @@ func initialWindowTheme() application.Theme {
 	return application.Light
 }
 
-// SetWindowTheme sets the theme of the window's title bar on Windows, where it would
-// otherwise follow the OS instead of Zen's theme. It does nothing on other platforms.
+// SetWindowTheme sets the Windows title bar's theme, which would otherwise follow the OS.
 func (a *App) SetWindowTheme(dark bool) {
 	application.InvokeAsync(func() {
 		w32.SetTheme(uintptr(a.desktop.window.NativeWindow()), dark)

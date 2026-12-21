@@ -94,8 +94,7 @@ export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<v
 }
 
 /**
- * SetWindowTheme sets the theme of the window's title bar on Windows, where it would
- * otherwise follow the OS instead of Zen's theme. It does nothing on other platforms.
+ * SetWindowTheme sets the Windows title bar's theme, which would otherwise follow the OS.
  */
 export function SetWindowTheme($0: boolean): $CancellablePromise<void> {
     return $Call.ByID(2613426816, $0);

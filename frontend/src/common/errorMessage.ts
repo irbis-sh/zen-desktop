@@ -1,7 +1,4 @@
-/**
- * Returns the text to show for a caught error. A failed call into Go rejects with a
- * RuntimeError, and an Error's string form puts its name before the message.
- */
+/** The message of a caught error, without the "RuntimeError: " prefix of a failed Go call. */
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }

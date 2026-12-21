@@ -693,11 +693,9 @@ func (a *App) RestartApplication() error {
 
 // runPendingRestart spawns the replacement process recorded by
 // [App.RestartApplication], if any. It must only be called after the Wails
-// application has shut down. On macOS Wails has released the single-instance
-// lock by then. On Windows and Linux it has not: Wails never closes the Windows
-// mutex, and the D-Bus name stays owned, so both are held until this process
-// exits and the replacement can still lose the race against that exit, as it
-// could with Wails v2.
+// application has shut down. Only on macOS is the single-instance lock released
+// by then: on Windows and Linux Wails holds it until this process exits, so the
+// replacement can still lose the race against that exit, as with Wails v2.
 func (a *App) runPendingRestart() {
 	a.restartMu.Lock()
 	pending, start := a.pendingRestart, a.pendingRestartStart

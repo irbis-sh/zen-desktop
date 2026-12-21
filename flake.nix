@@ -36,8 +36,7 @@
             gtk3
             webkitgtk_4_1
             libx11
-            # `task dev` and `task bindings` call it. Keep nixpkgs at a revision
-            # whose wails3 matches the version in go.mod.
+            # For `task dev` and `task bindings`. Its version must match go.mod's.
             wails3
           ];
         };
