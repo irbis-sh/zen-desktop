@@ -123,6 +123,13 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 	d.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		close(d.started)
 	})
+	// Wails' own handler shows every hidden window, the tray panel included.
+	d.app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
+		e.Cancel()
+		if !e.Context().HasVisibleWindows() {
+			d.showWindow()
+		}
+	})
 	return d.app.Run()
 }
 

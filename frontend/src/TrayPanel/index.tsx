@@ -12,14 +12,12 @@ import { Disable, Enable, IsEnabled } from 'wails/autostart/manager';
 
 import './index.css';
 
-// The states the main window's StartStopButton derives from the same events.
+// The panel state after each proxy event that is not an error.
 const STATE_AFTER: Record<string, ProxyState> = {
   starting: 'loading',
   started: 'on',
-  startError: 'on',
   stopping: 'loading',
   stopped: 'off',
-  stopError: 'off',
 };
 
 /** The panel under the menu bar item. */
@@ -31,18 +29,23 @@ export function TrayPanel() {
   const [autostart, setAutostart] = useState<boolean | null>(null);
 
   useEffect(() => {
-    IsProxyRunning()
-      .then((running) => setProxyState(running ? 'on' : 'off'))
-      .catch(() => {});
+    const sync = () =>
+      IsProxyRunning()
+        .then((running) => setProxyState(running ? 'on' : 'off'))
+        .catch(() => {});
+    void sync();
     IsEnabled()
       .then(setAutostart)
       .catch(() => {});
 
     return Events.On('proxy:action', ({ data }: { data: { kind: string; error?: string } }) => {
-      const next = STATE_AFTER[data.kind];
-      if (next) {
-        setProxyState(next);
-        setError(data.kind.endsWith('Error') ? (data.error ?? '') : '');
+      if (data.kind.endsWith('Error')) {
+        // A failed start or stop can leave the proxy in either state.
+        setError(data.error ?? '');
+        void sync();
+      } else if (STATE_AFTER[data.kind]) {
+        setProxyState(STATE_AFTER[data.kind]);
+        setError('');
       }
     });
   }, [setProxyState]);
@@ -52,6 +55,7 @@ export function TrayPanel() {
     try {
       await (next ? Enable() : Disable());
       setAutostart(next);
+      setError('');
     } catch (err) {
       setError(errorMessage(err));
     }
