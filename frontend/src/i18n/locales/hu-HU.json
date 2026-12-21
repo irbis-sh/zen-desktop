@@ -173,6 +173,11 @@
     "help": "Súgó",
     "placeholder": "Ide írd az egyéni szabályaidat..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Az ablak bezárásakor eltűnik a Dock ikonja. A Zen tovább fut.",
+    "label": "Elrejtés a menüsávra bezáráskor",
+    "saveError": "A menüsáv beállítása nem módosítható: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "változásnapló",

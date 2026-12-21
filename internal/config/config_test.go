@@ -37,6 +37,25 @@ func TestLocaleReachesI18n(t *testing.T) {
 	}
 }
 
+func TestHideToMenuBarOnClosePersists(t *testing.T) {
+	c := newTestConfig(t)
+
+	if c.GetHideToMenuBarOnClose() {
+		t.Fatal("GetHideToMenuBarOnClose() = true, want false")
+	}
+	if err := c.SetHideToMenuBarOnClose(true); err != nil {
+		t.Fatalf("SetHideToMenuBarOnClose(true): %v", err)
+	}
+
+	reloaded, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if !reloaded.GetHideToMenuBarOnClose() {
+		t.Error("after reload, GetHideToMenuBarOnClose() = false, want true")
+	}
+}
+
 func TestAddFilterListsSkipsExistingURLs(t *testing.T) {
 	prevConfigDir := ConfigDir
 	ConfigDir = t.TempDir()

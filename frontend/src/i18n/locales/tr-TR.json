@@ -173,6 +173,11 @@
     "help": "Yardım",
     "placeholder": "Özel kurallarınızı buraya ekleyin..."
   },
+  "hideToMenuBarOnClose": {
+    "description": "Pencereyi kapattığınızda Dock simgesi gizlenir. Zen çalışmaya devam eder.",
+    "label": "Pencereyi kapatınca menü çubuğuna gizle",
+    "saveError": "Menü çubuğu ayarı değiştirilemedi: {{error}}"
+  },
   "settings": {
     "about": {
       "changelog": "değişiklik günlüğü",

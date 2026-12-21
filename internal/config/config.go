@@ -112,6 +112,9 @@ type Config struct {
 	DNS DNSConfig `json:"dns"`
 
 	Locale string `json:"locale"`
+	// HideToMenuBarOnClose is a macOS setting. When on, Zen has a menu bar item, and
+	// closing the window also hides the Dock icon.
+	HideToMenuBarOnClose bool `json:"hideToMenuBarOnClose,omitempty"`
 
 	// firstLaunch is true if the application is being run for the first time.
 	firstLaunch bool
@@ -535,6 +538,22 @@ func (c *Config) SetLocale(l string) error {
 		// Before the save rather than after, so that a failed save leaves the
 		// pages matching the in-memory locale, which the frontend already shows.
 		i18n.SetLocale(l)
+		return nil
+	})
+}
+
+func (c *Config) GetHideToMenuBarOnClose() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.HideToMenuBarOnClose
+}
+
+// SetHideToMenuBarOnClose only saves the setting. The frontend calls
+// App.SetHideToMenuBarOnClose, which also applies it.
+func (c *Config) SetHideToMenuBarOnClose(enabled bool) error {
+	return c.update(func() error {
+		c.HideToMenuBarOnClose = enabled
 		return nil
 	})
 }

@@ -65,6 +65,10 @@ export function GetFirstLaunch(): $CancellablePromise<boolean> {
     return $Call.ByID(2175487052);
 }
 
+export function GetHideToMenuBarOnClose(): $CancellablePromise<boolean> {
+    return $Call.ByID(3154291689);
+}
+
 /**
  * GetIgnoredHosts returns the list of ignored hosts.
  */
@@ -163,6 +167,14 @@ export function SetDNSServer(server: $models.DNSServer): $CancellablePromise<voi
  */
 export function SetDNSSystemDomains(domains: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(2287306232, domains);
+}
+
+/**
+ * SetHideToMenuBarOnClose only saves the setting. The frontend calls
+ * App.SetHideToMenuBarOnClose, which also applies it.
+ */
+export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1760494365, enabled);
 }
 
 /**

@@ -79,6 +79,13 @@ export function SetCAKeyStorage(storage: config$0.KeyStorageType): $CancellableP
 }
 
 /**
+ * SetHideToMenuBarOnClose saves the macOS menu bar setting and applies it.
+ */
+export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4287482593, enabled);
+}
+
+/**
  * SetWindowTheme sets the theme of the window's title bar on Windows, where it would
  * otherwise follow the OS instead of Zen's theme. It does nothing on other platforms.
  */
