@@ -81,10 +81,9 @@ For a request through the proxy: `curl -x http://127.0.0.1:<port> -sI https://<h
 
 ```sh
 task vm -- gui linux 'cd zen && task dev' &
-task vm -- ssh linux -f -N -L 34116:localhost:34115       # Windows: 34116:127.0.0.1:34115
 ```
 
-`http://localhost:34116` on the host then serves the guest's UI. Use another host port if a second session already forwards this one. Forward 34115, the Wails dev server: it serves the UI together with the script that connects it to the Go side. The Vite port, 5173, serves the UI without that script.
+The UI only works in the app's window on the guest's desktop. It calls the Go side at `/wails/runtime` on its own origin, which the Vite port, 5173, does not serve, so a browser on the host cannot drive it.
 
 ## macOS specifics
 

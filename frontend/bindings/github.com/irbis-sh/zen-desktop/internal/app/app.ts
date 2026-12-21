@@ -55,24 +55,15 @@ export function OpenLogsDirectory(): $CancellablePromise<void> {
 
 /**
  * RestartApplication schedules a relaunch of the application and quits.
- * The replacement process is spawned by [App.RunPendingRestart] only after the
- * Wails runtime has shut down: spawning it here would race the
- * single-instance lock, which this process holds until it exits, making the
- * new process hand its arguments to this dying one and exit instead of
- * starting up. A failure to spawn the replacement is logged, not surfaced
- * to the caller.
+ * The replacement process is spawned by [App.runPendingRestart] only after the
+ * Wails application has shut down: spawned here, it would find the
+ * single-instance lock held for the whole shutdown, hand its arguments to this
+ * dying process and exit instead of starting up. Spawning it late narrows that
+ * race but only closes it on macOS, see runPendingRestart. A failure to spawn
+ * the replacement is logged, not surfaced to the caller.
  */
 export function RestartApplication(): $CancellablePromise<void> {
     return $Call.ByID(3178481278);
-}
-
-/**
- * RunPendingRestart spawns the replacement process recorded by
- * [App.RestartApplication], if any. It must only be called after the Wails
- * application has shut down, when this process is about to release the single-instance lock.
- */
-export function RunPendingRestart(): $CancellablePromise<void> {
-    return $Call.ByID(2381489696);
 }
 
 export function SelectAppForRouting(): $CancellablePromise<string> {
@@ -85,6 +76,14 @@ export function SelectAppForRouting(): $CancellablePromise<string> {
  */
 export function SetCAKeyStorage(storage: config$0.KeyStorageType): $CancellablePromise<void> {
     return $Call.ByID(4137504915, storage);
+}
+
+/**
+ * SetWindowTheme sets the theme of the window's title bar on Windows, where it would
+ * otherwise follow the OS instead of Zen's theme. It does nothing on other platforms.
+ */
+export function SetWindowTheme($0: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2613426816, $0);
 }
 
 /**

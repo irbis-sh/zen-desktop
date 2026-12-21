@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import './index.css';
 
 import { BrowserLink } from '@/common/BrowserLink';
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { ProxyState } from '@/types';
 import { HardwareKeyUnavailableReason, SetCAKeyStorage } from 'wails/app/app';
@@ -61,7 +62,7 @@ export function CAKeyStorageSwitch({ proxyState }: CAKeyStorageSwitchProps) {
       await SetCAKeyStorage(hardware ? config.KeyStorageType.KeyStorageDisk : config.KeyStorageType.KeyStorageHardware);
     } catch (err) {
       AppToaster.show({
-        message: t('settings.caKeyStorage.errorMessage', { error: err }),
+        message: t('settings.caKeyStorage.errorMessage', { error: errorMessage(err) }),
         intent: 'danger',
       });
     }

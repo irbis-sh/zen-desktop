@@ -10,7 +10,7 @@ dev_mode:
     watched_extension: ['*.go']
     git_ignore: true
   executes:
-    - cmd: task bindings build:dev LIVE=true
+    - cmd: task bindings build:live
       type: blocking
     - cmd: task frontend:dev
       type: background

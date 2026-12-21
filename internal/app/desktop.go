@@ -4,8 +4,10 @@ import (
 	_ "embed"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"runtime"
+	"sync/atomic"
 
 	"github.com/irbis-sh/zen-desktop/internal/autostart"
 	"github.com/irbis-sh/zen-desktop/internal/config"
@@ -21,9 +23,15 @@ type desktop struct {
 	app        *application.App
 	window     *application.WebviewWindow
 	protection *application.MenuItem
+	// protectionOn is whether the protection item reads "Stop".
+	protectionOn atomic.Bool
 	// hideOnClose is whether closing the window hides it instead of quitting.
 	hideOnClose bool
-	started     chan struct{}
+	// started is closed once the Wails application has started. It is separate from
+	// App.startupDone, which is closed earlier, when the services start: Show does
+	// nothing before the application has started, and a second instance can call
+	// showWindow before that.
+	started chan struct{}
 }
 
 func Run(zen *App, assets fs.FS, hidden bool) error {
@@ -45,15 +53,24 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 			application.NewService(&autostart.Manager{}),
 		},
 		ShouldQuit:   zen.shouldQuit,
-		PostShutdown: zen.RunPendingRestart,
+		PostShutdown: zen.runPendingRestart,
+		// Wails discards its own log in production builds, so without this a startup
+		// failure, such as a missing session bus on Linux, exits without a trace.
+		ErrorHandler: func(err error) { log.Printf("wails: %v", err) },
 		Linux:        application.LinuxOptions{ProgramName: constants.AppNameLowercase, DisableQuitOnLastWindowClosed: true},
-		Windows:      application.WindowsOptions{DisableQuitOnLastWindowClosed: true},
+		Windows: application.WindowsOptions{
+			DisableQuitOnLastWindowClosed: true,
+			WndProcInterceptor: func(_ uintptr, msg uint32, wParam, _ uintptr) (uintptr, bool) {
+				// Wails calls Quit on WM_ENDSESSION even when Windows cancels the session end.
+				const wmEndSession = 0x0016
+				return 0, msg == wmEndSession && wParam == 0
+			},
+		},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID:               singleInstanceID(runtime.GOOS, constants.InstanceID),
+			UniqueID:               constants.InstanceID,
 			OnSecondInstanceLaunch: zen.onSecondInstanceLaunch,
 		},
 	}
-	setWindowsOptions(&options)
 
 	d.app = application.New(options)
 	windowURL := "/"
@@ -69,6 +86,14 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		Height:        670,
 		DisableResize: true,
 		Hidden:        hidden,
+		// DisableResize alone leaves the maximise button enabled.
+		MaximiseButtonState: application.ButtonDisabled,
+		// Disabling the button does not stop the Window menu and its shortcut from
+		// entering full screen, which Wails allows by default.
+		Mac: application.MacWindow{CollectionBehavior: application.MacWindowCollectionBehaviorFullScreenNone},
+		// Not SystemDefault, with which Wails re-applies the OS theme whenever it
+		// changes, overriding the one SetWindowTheme set.
+		Windows: application.WindowsWindow{Theme: initialWindowTheme()},
 	})
 	zen.setupTray()
 	// Unregister the hook before shutdown closes the window, so it cannot cancel that close.
@@ -97,7 +122,10 @@ func (a *App) setupTray() {
 	menu := d.app.Menu.New()
 	menu.Add("Open").OnClick(func(*application.Context) { d.showWindow() })
 	d.protection = menu.Add("Start").OnClick(func(*application.Context) {
-		if a.proxyRunning() {
+		// Decided by what the item showed, not by the proxy's state: StartProxy and
+		// StopProxy do nothing when repeated, so a second click during a slow start
+		// or stop does not undo the first.
+		if d.protectionOn.Load() {
 			a.StopProxy()
 		} else {
 			a.StartProxy()
@@ -112,8 +140,21 @@ func (a *App) setupTray() {
 	case "windows":
 		tray.OnClick(tray.ShowMenu)
 	case "linux":
+		// Without a label, Wails names the StatusNotifier item "Wails". Not on macOS,
+		// where the label is drawn next to the menu bar icon.
+		tray.SetLabel(constants.AppName)
 		// The tray item is not a menu, so hosts send a left click as Activate.
 		tray.OnClick(d.showWindow)
+	}
+}
+
+func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
+	start, hidden := parseLaunchArgs(data.Args)
+	if !hidden {
+		a.desktop.showWindow()
+	}
+	if start {
+		a.StartProxy()
 	}
 }
 
@@ -129,9 +170,7 @@ func (d *desktop) onWindowClosing(event *application.WindowEvent) {
 func (d *desktop) showWindow() {
 	<-d.started
 	d.window.Show()
-	if d.window.IsMinimised() {
-		d.window.UnMinimise()
-	}
+	d.window.UnMinimise()
 	d.window.Focus()
 }
 
@@ -146,23 +185,8 @@ func (d *desktop) setProtectionLabel(running bool) {
 	// Proxy transitions hold proxyMu. The native quit hook can be waiting for that lock.
 	application.InvokeAsync(func() {
 		d.protection.SetLabel(label)
+		d.protectionOn.Store(running)
 	})
-}
-
-func (a *App) proxyRunning() bool {
-	a.proxyMu.Lock()
-	defer a.proxyMu.Unlock()
-	return a.proxyOn
-}
-
-func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
-	start, hidden := parseLaunchArgs(data.Args)
-	if !hidden {
-		a.desktop.showWindow()
-	}
-	if start {
-		a.StartProxy()
-	}
 }
 
 func parseLaunchArgs(args []string) (start, hidden bool) {

@@ -63,22 +63,20 @@ func TestConfigWithoutDNSUsesOS(t *testing.T) {
 	}
 }
 
-func TestDNSServerEnumMatchesPresets(t *testing.T) {
+func TestDNSServersMatchPresets(t *testing.T) {
 	t.Parallel()
 
-	inEnum := make(map[DNSServer]bool, len(DNSServerEnum))
-	for _, s := range DNSServerEnum {
-		inEnum[s.Value] = true
-		if s.Value == DNSServerSystem || s.Value == DNSServerCustom {
+	for _, s := range dnsServers {
+		if s == DNSServerSystem || s == DNSServerCustom {
 			continue
 		}
-		if _, ok := dnsPresets[s.Value]; !ok {
-			t.Errorf("%s is in DNSServerEnum but has no preset", s.Value)
+		if _, ok := dnsPresets[s]; !ok {
+			t.Errorf("%s is in dnsServers but has no preset", s)
 		}
 	}
 	for server := range dnsPresets {
-		if !inEnum[server] {
-			t.Errorf("preset %s isn't in DNSServerEnum", server)
+		if !slices.Contains(dnsServers, server) {
+			t.Errorf("preset %s isn't in dnsServers", server)
 		}
 	}
 }
@@ -86,12 +84,12 @@ func TestDNSServerEnumMatchesPresets(t *testing.T) {
 func TestSetDNSServer(t *testing.T) {
 	c := newTestConfig(t)
 
-	for _, s := range DNSServerEnum {
-		if err := c.SetDNSServer(s.Value); err != nil {
-			t.Fatalf("SetDNSServer(%q): %v", s.Value, err)
+	for _, s := range dnsServers {
+		if err := c.SetDNSServer(s); err != nil {
+			t.Fatalf("SetDNSServer(%q): %v", s, err)
 		}
-		if got := c.GetDNS().Server; got != s.Value {
-			t.Errorf("after SetDNSServer(%q), Server = %q", s.Value, got)
+		if got := c.GetDNS().Server; got != s {
+			t.Errorf("after SetDNSServer(%q), Server = %q", s, got)
 		}
 	}
 

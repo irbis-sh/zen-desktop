@@ -149,7 +149,7 @@ export function SetDNSCustomURL(rawURL: string): $CancellablePromise<void> {
 }
 
 /**
- * SetDNSServer rejects a server outside dnsServers, including the empty value, which only
+ * SetDNSServer rejects a server outside dnsServers, the empty one included, which only
  * a config without a "dns" key holds.
  */
 export function SetDNSServer(server: $models.DNSServer): $CancellablePromise<void> {

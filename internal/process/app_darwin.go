@@ -38,7 +38,7 @@ var (
 //
 // The limit doesn't help with apps started from a terminal, though. An XPC
 // service inherits its client's responsible process, so a web view in an app
-// run from Ghostty, as `wails dev` does, resolves to Ghostty. Apps opened from
+// run from Ghostty, as `task dev` does, resolves to Ghostty. Apps opened from
 // Finder, the Dock or `open` resolve to themselves.
 func appOf(info Info) Info {
 	return resolveApp(info, responsiblePID, pidExecutablePath)

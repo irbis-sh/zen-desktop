@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebouncedCallback } from 'use-debounce';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useDNSStatus } from '@/common/useDNSStatus';
 import { useProxyState } from '@/context/ProxyStateContext';
@@ -38,7 +39,7 @@ export function DNSSettings() {
     } catch (err) {
       setServer(previous);
       AppToaster.show({
-        message: t('dnsSettings.saveError', { error: err }),
+        message: t('dnsSettings.saveError', { error: errorMessage(err) }),
         intent: 'danger',
       });
     }
@@ -66,7 +67,7 @@ export function DNSSettings() {
         await SetDNSSystemDomains(domains.split('\n'));
       } catch (err) {
         AppToaster.show({
-          message: t('dnsSettings.saveError', { error: err }),
+          message: t('dnsSettings.saveError', { error: errorMessage(err) }),
           intent: 'danger',
         });
       }

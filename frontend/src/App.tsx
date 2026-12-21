@@ -9,6 +9,7 @@ import './App.css';
 import { RestartApplication } from 'wails/app/app';
 import { GetFirstLaunch } from 'wails/config/config';
 
+import { errorMessage } from './common/errorMessage';
 import { ThemeType, useTheme } from './common/ThemeManager';
 import { AppToaster } from './common/toaster';
 import { AppHeader } from './components/AppHeader';
@@ -48,7 +49,7 @@ function App() {
               RestartApplication().catch((error) => {
                 AppToaster.dismiss(restartingToast);
                 AppToaster.show({
-                  message: t('app.update.restartFailed', { error }),
+                  message: t('app.update.restartFailed', { error: errorMessage(error) }),
                   intent: 'danger',
                 });
               });

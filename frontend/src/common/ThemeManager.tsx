@@ -1,5 +1,7 @@
 import { useState, useEffect, createContext, useContext, ReactNode } from 'react';
 
+import { SetWindowTheme } from 'wails/app/app';
+
 export enum ThemeType {
   SYSTEM = 'system',
   LIGHT = 'light',
@@ -54,19 +56,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     };
   }, [theme]);
 
+  useEffect(() => {
+    // Keeps the Windows title bar, which the OS draws, in line with the theme.
+    void SetWindowTheme(effectiveTheme === ThemeType.DARK);
+  }, [effectiveTheme]);
+
   const setTheme = (newTheme: ThemeType) => {
     setThemeState(newTheme);
     localStorage.setItem(STORAGE_KEY, newTheme);
-    switch (newTheme) {
-      case ThemeType.LIGHT:
-        setEffectiveTheme(ThemeType.LIGHT);
-        break;
-      case ThemeType.DARK:
-        setEffectiveTheme(ThemeType.DARK);
-        break;
-      default:
-        setEffectiveTheme(window.matchMedia('(prefers-color-scheme: dark)').matches ? ThemeType.DARK : ThemeType.LIGHT);
-    }
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const systemTheme = prefersDark ? ThemeType.DARK : ThemeType.LIGHT;
+    setEffectiveTheme(newTheme === ThemeType.SYSTEM ? systemTheme : newTheme);
   };
 
   const value = { theme, effectiveTheme, setTheme };

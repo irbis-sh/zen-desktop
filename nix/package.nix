@@ -65,6 +65,7 @@ in
     glib-networking
   ];
 
+  # `production` is Wails' release mode, `prod` is ours.
   tags = [
     "production"
     "prod"
@@ -77,7 +78,7 @@ in
     "-X github.com/irbis-sh/zen-desktop/internal/config.Version=v${version}"
     # Self-updating cannot work on a read-only store path.
     "-X github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true"
-    # InstanceID is deliberately not set: the fixed fallback UUID in
+    # InstanceID is deliberately not set: the fixed fallback ID in
     # internal/constants keeps the single-instance lock working and the build reproducible.
   ];
 

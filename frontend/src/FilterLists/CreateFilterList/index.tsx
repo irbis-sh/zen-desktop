@@ -3,6 +3,7 @@ import { InfoSign } from '@blueprintjs/icons';
 import { useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
 import { AddFilterList } from 'wails/config/config';
@@ -90,7 +91,7 @@ export function CreateFilterList({ onAdd }: { onAdd: () => void }) {
               });
             } catch (err) {
               AppToaster.show({
-                message: t('createFilterList.addError', { error: String(err) }),
+                message: t('createFilterList.addError', { error: errorMessage(err) }),
                 intent: 'danger',
               });
             }

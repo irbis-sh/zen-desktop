@@ -2,6 +2,7 @@ import { Switch, FormGroup } from '@blueprintjs/core';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { IsEnabled, Enable, Disable } from 'wails/autostart/manager';
 
@@ -25,7 +26,7 @@ export function AutostartSwitch() {
       await Disable();
     } catch (err) {
       AppToaster.show({
-        message: t('autoStartSwitch.disableError', { error: err }),
+        message: t('autoStartSwitch.disableError', { error: errorMessage(err) }),
         intent: 'danger',
       });
       setState((state) => ({ ...state, loading: false }));
@@ -40,7 +41,7 @@ export function AutostartSwitch() {
       await Enable();
     } catch (err) {
       AppToaster.show({
-        message: t('autoStartSwitch.enableError', { error: err }),
+        message: t('autoStartSwitch.enableError', { error: errorMessage(err) }),
         intent: 'danger',
       });
       setState((state) => ({ ...state, loading: false }));

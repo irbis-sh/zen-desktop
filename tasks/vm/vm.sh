@@ -138,12 +138,10 @@ guest_gui() {
 
 guest_sync() {
   "${os}_connect"
-  # node_modules holds platform-specific binaries, so each guest installs its
-  # own. package.json.md5 is Wails' record of which package.json the
-  # node_modules next to it were installed from, so it stays with them.
+  # node_modules holds platform-specific binaries, so each guest installs its own.
   # rsync splits the value of -e at spaces unless they are inside quotes, and
   # the path of the SSH key can hold one.
-  rsync -a --delete --exclude .git --exclude node_modules --exclude /frontend/package.json.md5 \
+  rsync -a --delete --exclude .git --exclude node_modules \
     --exclude /.claude --exclude /build/bin \
     -e "ssh $(printf "'%s' " "${SSH_OPTS[@]}") -p $GUEST_SSH_PORT" "$REPO_ROOT/" "$GUEST_USER@$GUEST_HOST:zen/"
   guest_sync_git_stub

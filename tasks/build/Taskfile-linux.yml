@@ -5,7 +5,8 @@ vars:
   GIT_TAG:
     sh: git describe --tags --always --abbrev=0
   INSTANCE_ID:
-    sh: node -e 'const {randomUUID}=require("node:crypto");console.log(randomUUID());'
+    # A valid D-Bus name, which the single-instance lock needs on Linux: no element may start with a digit.
+    sh: node -e 'const {randomUUID}=require("node:crypto");console.log("sh.irbis.zen.id_"+randomUUID().replaceAll("-","_"));'
   RELEASE_LDFLAGS: >-
     -s -w
     -X github.com/irbis-sh/zen-desktop/internal/config.Version={{.GIT_TAG}}
@@ -34,7 +35,11 @@ tasks:
     cmds:
       - task: binary
         vars:
-          TAGS: '{{if ne .LIVE "true"}}production{{end}}'
+          TAGS: production
+
+  live:
+    cmds:
+      - task: binary
 
   run:
     cmd: build/bin/Zen

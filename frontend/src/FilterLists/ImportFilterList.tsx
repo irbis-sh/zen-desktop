@@ -2,6 +2,7 @@ import { MenuItem } from '@blueprintjs/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { ImportCustomFilterLists } from 'wails/app/app';
 
@@ -23,7 +24,7 @@ export function ImportFilterList({ onAdd }: { onAdd: () => void }) {
       onAdd();
     } catch (error) {
       AppToaster.show({
-        message: t('importFilterList.errorMessage', { error }),
+        message: t('importFilterList.errorMessage', { error: errorMessage(error) }),
         intent: 'danger',
       });
     } finally {

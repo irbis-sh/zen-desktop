@@ -4,6 +4,7 @@ import { Browser } from '@wailsio/runtime';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
 import { GetFilterLists, RemoveFilterList, ToggleFilterList } from 'wails/config/config';
@@ -155,7 +156,7 @@ export function FilterListItem({
               } catch (err) {
                 setSwitchChecked(initial);
                 AppToaster.show({
-                  message: t('filterLists.toggleError', { error: String(err) }),
+                  message: t('filterLists.toggleError', { error: errorMessage(err) }),
                   intent: 'danger',
                 });
               }
@@ -229,7 +230,7 @@ export function FilterListItem({
                 await RemoveFilterList(filterList.url);
               } catch (err) {
                 AppToaster.show({
-                  message: t('filterLists.removeError', { error: String(err) }),
+                  message: t('filterLists.removeError', { error: errorMessage(err) }),
                   intent: 'danger',
                 });
               }

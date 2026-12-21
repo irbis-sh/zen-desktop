@@ -2,6 +2,7 @@ import { FormGroup, Switch } from '@blueprintjs/core';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { GetUpdatePolicy, SetUpdatePolicy } from 'wails/config/config';
 import * as config from 'wails/config/models';
@@ -27,7 +28,7 @@ export function AutoupdateSwitch() {
       await SetUpdatePolicy(config.UpdatePolicyType.UpdatePolicyDisabled);
     } catch (err) {
       AppToaster.show({
-        message: t('settings.updates.disableError', { error: err }),
+        message: t('settings.updates.disableError', { error: errorMessage(err) }),
         intent: 'danger',
       });
       setState((state) => ({ ...state, loading: false }));
@@ -42,7 +43,7 @@ export function AutoupdateSwitch() {
       await SetUpdatePolicy(config.UpdatePolicyType.UpdatePolicyAutomatic);
     } catch (err) {
       AppToaster.show({
-        message: t('settings.updates.enableError', { error: err }),
+        message: t('settings.updates.enableError', { error: errorMessage(err) }),
         intent: 'danger',
       });
       setState((state) => ({ ...state, loading: false }));

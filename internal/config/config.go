@@ -124,7 +124,7 @@ type DebugData struct {
 	Architecture          string         `json:"architecture"`
 	Version               string         `json:"version"`
 	KeyStorage            KeyStorageType `json:"keyStorage"`
-	// DNSServer is "unknown" for a value that isn't in DNSServerEnum. Debug data goes into
+	// DNSServer is "unknown" for a value that isn't in dnsServers. Debug data goes into
 	// public issues, and a hand-edited config can hold a URL with an account ID there.
 	// For the same reason, the custom URL and the system domains are left out.
 	DNSServer string `json:"dnsServer"`

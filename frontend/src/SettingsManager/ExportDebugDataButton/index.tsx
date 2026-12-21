@@ -3,6 +3,7 @@ import { Clipboard } from '@wailsio/runtime';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { ExportDebugData } from 'wails/config/config';
 
@@ -25,7 +26,7 @@ export function ExportDebugDataButton() {
             });
           } catch (err) {
             AppToaster.show({
-              message: t('exportDebugDataButton.error', { error: err }),
+              message: t('exportDebugDataButton.error', { error: errorMessage(err) }),
               intent: 'danger',
             });
           } finally {

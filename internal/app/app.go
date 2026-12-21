@@ -175,6 +175,7 @@ func (a *App) confirmQuit(err error) {
 		AttachToWindow(d.window)
 	yes := dialog.AddButton("Yes").OnClick(func() {
 		a.quitConfirmed.Store(true)
+		// Quit waits for the main thread, which is the one running this handler.
 		go d.app.Quit()
 	})
 	// Wails runs the cancel button's handler when the dialog is dismissed.
@@ -671,12 +672,12 @@ func (a *App) IsNoSelfUpdate() bool {
 }
 
 // RestartApplication schedules a relaunch of the application and quits.
-// The replacement process is spawned by [App.RunPendingRestart] only after the
-// Wails runtime has shut down: spawning it here would race the
-// single-instance lock, which this process holds until it exits, making the
-// new process hand its arguments to this dying one and exit instead of
-// starting up. A failure to spawn the replacement is logged, not surfaced
-// to the caller.
+// The replacement process is spawned by [App.runPendingRestart] only after the
+// Wails application has shut down: spawned here, it would find the
+// single-instance lock held for the whole shutdown, hand its arguments to this
+// dying process and exit instead of starting up. Spawning it late narrows that
+// race but only closes it on macOS, see runPendingRestart. A failure to spawn
+// the replacement is logged, not surfaced to the caller.
 func (a *App) RestartApplication() error {
 	a.proxyMu.Lock()
 	proxyOn := a.proxyOn
@@ -690,10 +691,14 @@ func (a *App) RestartApplication() error {
 	return nil
 }
 
-// RunPendingRestart spawns the replacement process recorded by
+// runPendingRestart spawns the replacement process recorded by
 // [App.RestartApplication], if any. It must only be called after the Wails
-// application has shut down, when this process is about to release the single-instance lock.
-func (a *App) RunPendingRestart() {
+// application has shut down. On macOS Wails has released the single-instance
+// lock by then. On Windows and Linux it has not: Wails never closes the Windows
+// mutex, and the D-Bus name stays owned, so both are held until this process
+// exits and the replacement can still lose the race against that exit, as it
+// could with Wails v2.
+func (a *App) runPendingRestart() {
 	a.restartMu.Lock()
 	pending, start := a.pendingRestart, a.pendingRestartStart
 	a.restartMu.Unlock()
