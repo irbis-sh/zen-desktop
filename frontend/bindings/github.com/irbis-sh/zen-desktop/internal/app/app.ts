@@ -50,8 +50,7 @@ export function IsNoSelfUpdate(): $CancellablePromise<boolean> {
 }
 
 /**
- * IsProxyRunning reports whether the proxy is running. The tray panel asks when it
- * loads, since it can be created after the events that told the main window.
+ * IsProxyRunning is for the tray panel, which can load after the proxy's events.
  */
 export function IsProxyRunning(): $CancellablePromise<boolean> {
     return $Call.ByID(2381565006);

@@ -73,29 +73,6 @@
   cursor: default;
 }
 
-.tray-panel--loading .tray-panel__power {
-  border-top-color: transparent;
-  animation: tray-panel-spin 1s linear infinite;
-}
-
-/* Counter-rotates, so only the ring turns. */
-.tray-panel--loading .tray-panel__power > * {
-  animation: tray-panel-spin 1s linear infinite reverse;
-}
-
-@keyframes tray-panel-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .tray-panel--loading .tray-panel__power,
-  .tray-panel--loading .tray-panel__power > * {
-    animation: none;
-  }
-}
-
 .tray-panel__status {
   margin-top: 22px;
   font-size: 15px;

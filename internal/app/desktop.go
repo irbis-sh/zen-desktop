@@ -174,8 +174,7 @@ func (a *App) ShowWindow() {
 	a.desktop.showWindow()
 }
 
-// IsProxyRunning reports whether the proxy is running. The tray panel asks when it
-// loads, since it can be created after the events that told the main window.
+// IsProxyRunning is for the tray panel, which can load after the proxy's events.
 func (a *App) IsProxyRunning() bool {
 	return a.desktop.protectionOn.Load()
 }
@@ -222,8 +221,7 @@ func (d *desktop) setTrayVisible(visible bool) {
 	d.tray = tray
 }
 
-// newTrayPanel creates the window that opens under the menu bar item: the frontend's
-// tray view, which has no frame and hides when it loses focus.
+// newTrayPanel creates the window that opens under the menu bar item.
 func (d *desktop) newTrayPanel() *application.WebviewWindow {
 	return d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Name:            "tray",
@@ -236,11 +234,6 @@ func (d *desktop) newTrayPanel() *application.WebviewWindow {
 		Hidden:          true,
 		HideOnFocusLost: true,
 		HideOnEscape:    true,
-		// Over full-screen apps and on every Space, as menu bar panels are.
-		Mac: application.MacWindow{
-			CollectionBehavior: application.MacWindowCollectionBehaviorCanJoinAllSpaces |
-				application.MacWindowCollectionBehaviorFullScreenAuxiliary,
-		},
 	})
 }
 

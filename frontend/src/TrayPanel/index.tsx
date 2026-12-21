@@ -22,9 +22,7 @@ const STATE_AFTER: Record<string, ProxyState> = {
   stopError: 'off',
 };
 
-/**
- * The panel under the menu bar item: a power button and a few quick options.
- */
+/** The panel under the menu bar item. */
 export function TrayPanel() {
   const { t } = useTranslation();
   const { effectiveTheme } = useTheme();
