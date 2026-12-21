@@ -170,8 +170,7 @@ export function SetDNSSystemDomains(domains: string[] | null): $CancellablePromi
 }
 
 /**
- * SetHideToMenuBarOnClose only saves the setting. The frontend calls
- * App.SetHideToMenuBarOnClose, which also applies it.
+ * SetHideToMenuBarOnClose only saves the setting; App.SetHideToMenuBarOnClose applies it.
  */
 export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<void> {
     return $Call.ByID(1760494365, enabled);

@@ -2,13 +2,11 @@ package app
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
 	"runtime"
-	"sync"
 	"sync/atomic"
 
 	"github.com/irbis-sh/zen-desktop/internal/autostart"
@@ -31,14 +29,11 @@ type desktop struct {
 	hideOnClose bool
 	trayMenu    *application.Menu
 	// tray is nil on macOS until the menu bar setting is first on.
-	tray   *application.SystemTray
-	trayMu sync.Mutex
+	tray *application.SystemTray
 	// menuBar is the macOS setting to hide to the menu bar on close.
 	menuBar atomic.Bool
-	// started is closed once the Wails application has started. It is separate from
-	// App.startupDone, which is closed earlier, when the services start: Show does
-	// nothing before the application has started, and a second instance can call
-	// showWindow before that.
+	// started is closed later than App.startupDone, once the application has started:
+	// Show does nothing before that, and a second instance can call showWindow by then.
 	started chan struct{}
 }
 
@@ -51,8 +46,7 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 	activationPolicy := application.ActivationPolicyRegular
 	if runtime.GOOS == "darwin" {
 		d.menuBar.Store(zen.config.GetHideToMenuBarOnClose())
-		// The login item passes --hidden. Without the menu bar item that would leave
-		// only the Dock icon, so the window opens as it always has on macOS.
+		// Without the menu bar item, a hidden start would leave only the Dock icon.
 		hidden = hidden && d.menuBar.Load()
 		if hidden {
 			// No Dock icon either, until showWindow brings it back.
@@ -73,8 +67,7 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		},
 		ShouldQuit:   zen.shouldQuit,
 		PostShutdown: zen.runPendingRestart,
-		// Wails discards its own log in production builds, so without this a startup
-		// failure, such as a missing session bus on Linux, exits without a trace.
+		// Wails discards its own log in production builds, startup failures included.
 		ErrorHandler: func(err error) { log.Printf("wails: %v", err) },
 		Mac:          application.MacOptions{ActivationPolicy: activationPolicy},
 		Linux:        application.LinuxOptions{ProgramName: constants.AppNameLowercase, DisableQuitOnLastWindowClosed: true},
@@ -108,11 +101,9 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		Hidden:        hidden,
 		// DisableResize alone leaves the maximise button enabled.
 		MaximiseButtonState: application.ButtonDisabled,
-		// Disabling the button does not stop the Window menu and its shortcut from
-		// entering full screen, which Wails allows by default.
+		// The button's state does not stop full screen from the Window menu.
 		Mac: application.MacWindow{CollectionBehavior: application.MacWindowCollectionBehaviorFullScreenNone},
-		// Not SystemDefault, with which Wails re-applies the OS theme whenever it
-		// changes, overriding the one SetWindowTheme set.
+		// With SystemDefault, Wails re-applies the OS theme over SetWindowTheme's.
 		Windows: application.WindowsWindow{Theme: initialWindowTheme()},
 	})
 	zen.setupTray()
@@ -137,9 +128,8 @@ func (a *App) setupTray() {
 	menu := d.app.Menu.New()
 	menu.Add("Open").OnClick(func(*application.Context) { d.showWindow() })
 	d.protection = menu.Add("Start").OnClick(func(*application.Context) {
-		// Decided by what the item showed, not by the proxy's state: StartProxy and
-		// StopProxy do nothing when repeated, so a second click during a slow start
-		// or stop does not undo the first.
+		// Decided by what the label showed, so a second click during a slow start
+		// or stop repeats the first instead of undoing it.
 		if d.protectionOn.Load() {
 			a.StopProxy()
 		} else {
@@ -150,8 +140,7 @@ func (a *App) setupTray() {
 	menu.Add("Quit").OnClick(func(*application.Context) { d.app.Quit() })
 	d.trayMenu = menu
 
-	// On macOS the Dock icon reopens the window, so the menu bar item is only there
-	// while the setting that hides the Dock icon is on.
+	// macOS only has the item while the menu bar setting is on.
 	if runtime.GOOS != "darwin" || d.menuBar.Load() {
 		d.setTrayVisible(true)
 	}
@@ -159,9 +148,6 @@ func (a *App) setupTray() {
 
 // SetHideToMenuBarOnClose saves the macOS menu bar setting and applies it.
 func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("the menu bar setting is only available on macOS")
-	}
 	if err := a.config.SetHideToMenuBarOnClose(enabled); err != nil {
 		return err
 	}
@@ -192,9 +178,6 @@ func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
 
 // setTrayVisible shows or hides the tray item, creating it when first shown.
 func (d *desktop) setTrayVisible(visible bool) {
-	d.trayMu.Lock()
-	defer d.trayMu.Unlock()
-
 	if d.tray != nil {
 		if visible {
 			d.tray.Show()
@@ -215,8 +198,7 @@ func (d *desktop) setTrayVisible(visible bool) {
 	case "windows":
 		tray.SetIcon(trayIcon).OnClick(tray.ShowMenu)
 	case "linux":
-		// Without a label, Wails names the StatusNotifier item "Wails". Not on macOS,
-		// where the label is drawn next to the menu bar icon.
+		// Without a label, Wails names the StatusNotifier item "Wails".
 		tray.SetLabel(constants.AppName)
 		// The tray item is not a menu, so hosts send a left click as Activate.
 		tray.SetIcon(trayIcon).OnClick(d.showWindow)
