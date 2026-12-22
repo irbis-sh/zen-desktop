@@ -245,6 +245,38 @@ func TestStarPatternRules(t *testing.T) {
 	}
 }
 
+func TestDenyAllowRules(t *testing.T) {
+	t.Parallel()
+
+	nr := New()
+	if _, err := nr.ParseRule(`*$script,domain=site.example,denyallow=site.example|jsdelivr.net`, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name      string
+		url       string
+		referer   string
+		wantBlock bool
+	}{
+		{name: "blocks an unlisted host", url: "https://tracker.example/t.js", referer: "https://site.example/", wantBlock: true},
+		{name: "allows a listed host", url: "https://cdn.jsdelivr.net/npm/lib.js", referer: "https://site.example/"},
+		{name: "allows the page's own host", url: "https://site.example/app.js", referer: "https://site.example/"},
+		{name: "ignores other pages", url: "https://tracker.example/t.js", referer: "https://other.example/"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			headers := http.Header{"Sec-Fetch-Dest": {"script"}, "Referer": {tt.referer}}
+			_, shouldBlock, _ := nr.ModifyReq(newTestRequest(t, tt.url, headers))
+			if shouldBlock != tt.wantBlock {
+				t.Errorf("shouldBlock = %v, want %v", shouldBlock, tt.wantBlock)
+			}
+		})
+	}
+}
+
 func TestExceptionRules(t *testing.T) {
 	t.Parallel()
 
@@ -1026,6 +1058,15 @@ func TestMatchCNAMEs(t *testing.T) {
 		{name: "rule without a pattern", rules: []string{`*$third-party,domain=adobe.com`}, headers: image, wantName: omtrdc, wantRule: `*$third-party,domain=adobe.com`},
 		{name: "exception without a pattern", rules: []string{`*$third-party,domain=adobe.com`, `@@$third-party,domain=adobe.com`}, headers: image},
 		{name: "rule that only modifies", rules: []string{`||omtrdc.net^$removeparam=x`}, headers: image},
+		{name: "$denyallow lists the host", rules: []string{`*$image,domain=adobe.com,denyallow=adobe.com`}, headers: image},
+		{name: "$denyallow lists the target", rules: []string{`*$image,domain=adobe.com,denyallow=omtrdc.net`}, headers: image},
+		{
+			name:     "$denyallow lists neither",
+			rules:    []string{`*$image,domain=adobe.com,denyallow=example.com`},
+			headers:  image,
+			wantName: omtrdc,
+			wantRule: `*$image,domain=adobe.com,denyallow=example.com`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

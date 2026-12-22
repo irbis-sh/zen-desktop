@@ -29,6 +29,9 @@ type Request struct {
 	// thirdParty is true when the request is known to be third-party, whatever its
 	// Sec-Fetch-Site header says. When it is false, the header decides.
 	thirdParty bool
+	// originalHost is set by WithHost to the host it replaced, whose CNAME chain
+	// the new host comes from. It is empty for an ordinary request.
+	originalHost string
 }
 
 // NewRequest derives the values rules are matched against from req. Call it
@@ -46,6 +49,7 @@ func NewRequest(req *http.Request) Request {
 // chain of r's host. The copy is a third-party request to "scheme://name/", with no path
 // or query, from the same page as r and with r's method and headers.
 func (r Request) WithHost(name string) Request {
+	r.originalHost = r.URL.Hostname()
 	// A struct copy, not Clone: Clone would deep-copy the headers, which no rule changes
 	// while matching.
 	req := *r.Request
