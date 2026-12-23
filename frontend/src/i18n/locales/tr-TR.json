@@ -174,8 +174,8 @@
     "placeholder": "Özel kurallarınızı buraya ekleyin..."
   },
   "hideToMenuBarOnClose": {
-    "description": "Pencereyi kapattığınızda Dock simgesi gizlenir. Zen çalışmaya devam eder.",
-    "label": "Pencereyi kapatınca menü çubuğuna gizle",
+    "description": "Pencereyi kapattığınızda Zen, Dock yerine menü çubuğunda kalır.",
+    "label": "Menü çubuğunda göster",
     "saveError": "Menü çubuğu ayarı değiştirilemedi: {{error}}"
   },
   "settings": {

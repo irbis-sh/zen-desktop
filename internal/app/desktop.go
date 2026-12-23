@@ -36,7 +36,7 @@ type desktop struct {
 	trayMenu    *application.Menu
 	// tray is nil on macOS until the menu bar setting is first on.
 	tray *application.SystemTray
-	// menuBar is the macOS setting to hide to the menu bar on close.
+	// menuBar is the macOS menu bar setting. It stays false on other systems, whatever the config says.
 	menuBar atomic.Bool
 	// started is closed later than App.startupDone, once the application has started:
 	// Show does nothing before that, and a second instance can call showWindow by then.
@@ -47,6 +47,9 @@ type desktop struct {
 // hidden starts it without showing the window. macOS ignores hidden unless the menu bar
 // setting is on.
 func Run(zen *App, assets fs.FS, hidden bool) error {
+	// First, because a migration can change settings that are read below.
+	zen.config.RunMigrations()
+
 	d := &desktop{
 		hideOnClose: trayAvailable(),
 		started:     make(chan struct{}),
@@ -171,15 +174,6 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	d := a.desktop
 	d.menuBar.Store(enabled)
 	d.setTrayVisible(enabled)
-	if enabled {
-		// A login item written by an earlier version lacks --hidden.
-		m := autostart.Manager{}
-		if on, err := m.IsEnabled(); err == nil && on {
-			if err := m.Enable(); err != nil {
-				log.Printf("failed to update the login item: %v", err)
-			}
-		}
-	}
 	return nil
 }
 

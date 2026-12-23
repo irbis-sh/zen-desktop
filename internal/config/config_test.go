@@ -40,19 +40,19 @@ func TestLocaleReachesI18n(t *testing.T) {
 func TestHideToMenuBarOnClosePersists(t *testing.T) {
 	c := newTestConfig(t)
 
-	if c.GetHideToMenuBarOnClose() {
-		t.Fatal("GetHideToMenuBarOnClose() = true, want false")
+	if !c.GetHideToMenuBarOnClose() {
+		t.Fatal("in a new config, GetHideToMenuBarOnClose() = false, want true")
 	}
-	if err := c.SetHideToMenuBarOnClose(true); err != nil {
-		t.Fatalf("SetHideToMenuBarOnClose(true): %v", err)
+	if err := c.SetHideToMenuBarOnClose(false); err != nil {
+		t.Fatalf("SetHideToMenuBarOnClose(false): %v", err)
 	}
 
 	reloaded, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if !reloaded.GetHideToMenuBarOnClose() {
-		t.Error("after reload, GetHideToMenuBarOnClose() = false, want true")
+	if reloaded.GetHideToMenuBarOnClose() {
+		t.Error("after reload, GetHideToMenuBarOnClose() = true, want false")
 	}
 }
 
