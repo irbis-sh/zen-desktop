@@ -222,9 +222,9 @@ func (a *App) StartProxy() (err error) {
 	if a.proxyOn {
 		return nil
 	}
-	if a.stopPending.Load() {
+	if a.stopPending.Load() || a.quitting.Load() {
 		// A StopProxy is already queued behind us; building would only hand
-		// it more to tear down.
+		// it more to tear down. During a quit, a start would race the exit.
 		return errBuildAborted
 	}
 
