@@ -4,9 +4,10 @@ import { Trans, useTranslation } from 'react-i18next';
 
 import './index.css';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { ProxyState } from '@/types';
-import { UninstallCA } from 'wails/go/app/App';
+import { UninstallCA } from 'wails/app/app';
 
 export interface UninstallCADialogProps {
   proxyState: ProxyState;
@@ -70,7 +71,7 @@ export function UninstallCADialog({ proxyState }: UninstallCADialogProps) {
                   });
                 } catch (err) {
                   AppToaster.show({
-                    message: t('settings.ca.errorMessage', { error: err }),
+                    message: t('settings.ca.errorMessage', { error: errorMessage(err) }),
                     intent: 'danger',
                   });
                 } finally {

@@ -1,8 +1,8 @@
+import { Events } from '@wailsio/runtime';
 import { useEffect, useState } from 'react';
 
-import { GetDNSStatus } from 'wails/go/app/App';
-import { resolver } from 'wails/go/models';
-import { EventsOn } from 'wails/runtime';
+import { GetDNSStatus } from 'wails/app/app';
+import type * as resolver from 'wails/dns/resolver/models';
 
 /**
  * The modes are the values of resolver.StatusMode in internal/dns/resolver. An empty mode means no resolver runs.
@@ -12,7 +12,7 @@ export function useDNSStatus() {
 
   useEffect(() => {
     let gotEvent = false;
-    const cancel = EventsOn('dns:status', (status: resolver.Status) => {
+    const cancel = Events.On('dns:status', ({ data: status }: { data: resolver.Status }) => {
       gotEvent = true;
       setStatus(status);
     });

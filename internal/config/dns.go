@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -21,18 +22,15 @@ const (
 	DNSServerCustom     DNSServer = "custom"
 )
 
-// DNSServerEnum binds DNSServer to the frontend.
-var DNSServerEnum = []struct {
-	Value  DNSServer
-	TSName string
-}{
-	{DNSServerSystem, "SYSTEM"},
-	{DNSServerQuad9, "QUAD9"},
-	{DNSServerQuad9ECS, "QUAD9_ECS"},
-	{DNSServerCloudflare, "CLOUDFLARE"},
-	{DNSServerGoogle, "GOOGLE"},
-	{DNSServerOpenDNS, "OPENDNS"},
-	{DNSServerCustom, "CUSTOM"},
+// dnsServers lists the known DNS servers.
+var dnsServers = []DNSServer{
+	DNSServerSystem,
+	DNSServerQuad9,
+	DNSServerQuad9ECS,
+	DNSServerCloudflare,
+	DNSServerGoogle,
+	DNSServerOpenDNS,
+	DNSServerCustom,
 }
 
 type dohPreset struct {
@@ -102,7 +100,7 @@ func (d DNSConfig) DoHServer() (url string, bootstrap []netip.Addr, ok bool) {
 	return preset.url, preset.bootstrap, ok
 }
 
-// SetDNSServer rejects a server outside DNSServerEnum, the empty one included, which only
+// SetDNSServer rejects a server outside dnsServers, the empty one included, which only
 // a config without a "dns" key holds.
 func (c *Config) SetDNSServer(server DNSServer) error {
 	if !isKnownDNSServer(server) {
@@ -161,10 +159,5 @@ func (c *Config) SetDNSSystemDomains(domains []string) error {
 }
 
 func isKnownDNSServer(server DNSServer) bool {
-	for _, s := range DNSServerEnum {
-		if s.Value == server {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(dnsServers, server)
 }

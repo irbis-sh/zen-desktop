@@ -25,7 +25,7 @@ description: >-
   - Go package path relative to the repo root, e.g. `internal/sysproxy`, `internal/networkrules`. Nest deeper when the change is confined to a subpackage, e.g. `internal/asset/scriptlet`.
   - `frontend` for UI changes, without deeper nesting.
   - The directory for other areas, e.g. `docs`, `scripts`, `.github/workflows`.
-  - The filename for changes to a single top-level file, e.g. `go.mod`, `wails.json`.
+  - The filename for changes to a single top-level file, e.g. `go.mod`, `Taskfile.yml`.
   - For a change spanning two areas, list both, comma-separated, e.g. `internal/proxy, internal/sysproxy`.
   - `all` for cross-cutting changes spanning three or more areas.
 - **Summary**: completes the sentence "this change modifies Zen to \_\_\_". Imperative mood, lowercase start, no trailing period. Keep the whole subject line under ~72 characters.

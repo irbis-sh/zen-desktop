@@ -2,8 +2,9 @@ import { MenuItem } from '@blueprintjs/core';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
-import { ExportCustomFilterLists } from 'wails/go/app/App';
+import { ExportCustomFilterLists } from 'wails/app/app';
 
 export function ExportFilterList() {
   const { t } = useTranslation();
@@ -22,7 +23,7 @@ export function ExportFilterList() {
       });
     } catch (error) {
       AppToaster.show({
-        message: t('exportFilterList.errorMessage', { error }),
+        message: t('exportFilterList.errorMessage', { error: errorMessage(error) }),
         intent: 'danger',
       });
     } finally {

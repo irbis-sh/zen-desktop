@@ -34,6 +34,7 @@ const (
 		<array>
 			<string>{{.Program}}</string>
 			<string>--start</string>
+			<string>--hidden</string>
 		</array>
 		<key>RunAtLoad</key>
 		<true/>
@@ -73,12 +74,7 @@ func (m Manager) Enable() (err error) {
 		}
 	}()
 
-	if enabled, err := m.IsEnabled(); err != nil {
-		return fmt.Errorf("check enabled: %w", err)
-	} else if enabled {
-		return nil
-	}
-
+	// An existing plist is rewritten: one from an earlier version lacks --hidden.
 	execPath, err := getExecPath()
 	if err != nil {
 		return fmt.Errorf("get exec path: %w", err)

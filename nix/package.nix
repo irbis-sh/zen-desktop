@@ -10,13 +10,13 @@
   makeDesktopItem,
   gtk3,
   webkitgtk_4_1,
+  libx11,
   glib-networking,
-  libayatana-appindicator,
   nss,
 }:
 
 let
-  version = (lib.importJSON ../wails.json).info.productVersion;
+  version = lib.removeSuffix "\n" (builtins.readFile ../build/version.txt);
 
   frontend = buildNpmPackage {
     pname = "zen-frontend";
@@ -24,7 +24,7 @@ let
 
     src = ../frontend;
     nodejs = nodejs_24;
-    npmDepsHash = "sha256-4yfSedOJeWqrHTtOOQcKszKG+v54iiWTYA72Ok7Z8Pg=";
+    npmDepsHash = "sha256-aC30/uqcq1gRoGEzIZ+jzmkKpAcb8J0DaZ7KcxmKxFo=";
     # react-popper, pulled in by Blueprint, only accepts React up to 18. A plain
     # npm ci warns about it online, but in the sandbox it tries to fetch react's
     # package metadata to re-resolve the peer and fails with ENOTCACHED.
@@ -50,7 +50,7 @@ in
   # go.mod would change the hash without touching go.mod or go.sum, and the
   # Nix workflow would not catch it.
   proxyVendor = true;
-  vendorHash = "sha256-1TqQFirpiUG3XdB0JuGkQSo+STzum0q2uZ5yl6D72TQ=";
+  vendorHash = "sha256-DVVapht1t4mlJBDUX1NZHlNdNvtscPhUSuXEixOLWJk=";
 
   nativeBuildInputs = [
     pkg-config
@@ -61,16 +61,15 @@ in
   buildInputs = [
     gtk3
     webkitgtk_4_1
+    libx11
     glib-networking
   ];
 
-  # The tag set a production `wails build` would use: `desktop` and `production`
-  # come from the wails CLI itself, `prod` and `webkit2_41` from the repo's build tasks.
+  # `production` is Wails' release mode, `prod` is ours.
   tags = [
-    "desktop"
     "production"
     "prod"
-    "webkit2_41"
+    "gtk3"
   ];
 
   ldflags = [
@@ -79,7 +78,7 @@ in
     "-X github.com/irbis-sh/zen-desktop/internal/config.Version=v${version}"
     # Self-updating cannot work on a read-only store path.
     "-X github.com/irbis-sh/zen-desktop/internal/selfupdate.NoSelfUpdate=true"
-    # InstanceID is deliberately not set: the fixed fallback UUID in
+    # InstanceID is deliberately not set: the fixed fallback ID in
     # internal/constants keeps the single-instance lock working and the build reproducible.
   ];
 
@@ -122,8 +121,6 @@ in
 
   preFixup = ''
     gappsWrapperArgs+=(
-      # The tray support dlopens libayatana-appindicator3.so.1 (internal/systray/systray_linux.c).
-      --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath [ libayatana-appindicator ]}
       # certutil is required for installing the root CA into NSS databases,
       # the only trust path available on systems without an FHS trust store.
       --prefix PATH : ${lib.makeBinPath [ nss.tools ]}

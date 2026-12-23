@@ -35,29 +35,12 @@ const (
 	UpdatePolicyDisabled  UpdatePolicyType = "disabled"
 )
 
-var UpdatePolicyEnum = []struct {
-	Value  UpdatePolicyType
-	TSName string
-}{
-	{UpdatePolicyAutomatic, "AUTOMATIC"},
-	{UpdatePolicyPrompt, "PROMPT"},
-	{UpdatePolicyDisabled, "DISABLED"},
-}
-
 type RoutingMode string
 
 const (
 	RoutingModeBlocklist RoutingMode = "blocklist"
 	RoutingModeAllowlist RoutingMode = "allowlist"
 )
-
-var RoutingModeEnum = []struct {
-	Value  RoutingMode
-	TSName string
-}{
-	{RoutingModeBlocklist, "BLOCKLIST"},
-	{RoutingModeAllowlist, "ALLOWLIST"},
-}
 
 type RoutingConfig struct {
 	Mode     RoutingMode `json:"mode"`
@@ -73,14 +56,6 @@ const (
 	// KeyStorageHardware keeps the key in the Secure Enclave (macOS) or the TPM (Windows).
 	KeyStorageHardware KeyStorageType = "hardware"
 )
-
-var KeyStorageEnum = []struct {
-	Value  KeyStorageType
-	TSName string
-}{
-	{KeyStorageDisk, "DISK"},
-	{KeyStorageHardware, "HARDWARE"},
-}
 
 type FilterListType string
 
@@ -137,6 +112,8 @@ type Config struct {
 	DNS DNSConfig `json:"dns"`
 
 	Locale string `json:"locale"`
+	// HideToMenuBarOnClose is macOS-only: closing the window also hides the Dock icon.
+	HideToMenuBarOnClose bool `json:"hideToMenuBarOnClose,omitempty"`
 
 	// firstLaunch is true if the application is being run for the first time.
 	firstLaunch bool
@@ -149,7 +126,7 @@ type DebugData struct {
 	Architecture          string         `json:"architecture"`
 	Version               string         `json:"version"`
 	KeyStorage            KeyStorageType `json:"keyStorage"`
-	// DNSServer is "unknown" for a value that isn't in DNSServerEnum. Debug data goes into
+	// DNSServer is "unknown" for a value that isn't in dnsServers. Debug data goes into
 	// public issues, and a hand-edited config can hold a URL with an account ID there.
 	// For the same reason, the custom URL and the system domains are left out.
 	DNSServer string `json:"dnsServer"`
@@ -560,6 +537,21 @@ func (c *Config) SetLocale(l string) error {
 		// Before the save rather than after, so that a failed save leaves the
 		// pages matching the in-memory locale, which the frontend already shows.
 		i18n.SetLocale(l)
+		return nil
+	})
+}
+
+func (c *Config) GetHideToMenuBarOnClose() bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.HideToMenuBarOnClose
+}
+
+// SetHideToMenuBarOnClose only saves the setting; App.SetHideToMenuBarOnClose applies it.
+func (c *Config) SetHideToMenuBarOnClose(enabled bool) error {
+	return c.update(func() error {
+		c.HideToMenuBarOnClose = enabled
 		return nil
 	})
 }

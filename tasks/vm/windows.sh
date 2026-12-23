@@ -219,9 +219,9 @@ windows_sync() {
   windows_connect
   # The excluded paths are the ones guest_sync leaves alone, for its reasons.
   COPYFILE_DISABLE=1 tar -C "$REPO_ROOT" --no-xattrs --exclude .git --exclude node_modules \
-    --exclude ./frontend/package.json.md5 --exclude ./.claude --exclude ./build/bin -cf - . |
+    --exclude ./.claude --exclude ./build/bin -cf - . |
     windows_ssh "mkdir -p zen && cd zen &&
-      find . \( -name node_modules -o -path ./.git -o -path ./build/bin -o -path ./frontend/package.json.md5 \) -prune \
+      find . \( -name node_modules -o -path ./.git -o -path ./build/bin \) -prune \
         -o -type f -exec rm -f {} + &&
       tar -xf -"
   guest_sync_git_stub

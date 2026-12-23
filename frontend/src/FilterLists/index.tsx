@@ -1,18 +1,19 @@
 import { Spinner, SpinnerSize, Switch, Button, MenuItem, PopoverNext, Menu, Tag, Tooltip } from '@blueprintjs/core';
 import { Select } from '@blueprintjs/select';
+import { Browser } from '@wailsio/runtime';
 import { useState, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetFilterLists, RemoveFilterList, ToggleFilterList } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
-import { BrowserOpenURL } from 'wails/runtime/runtime';
+import { GetFilterLists, RemoveFilterList, ToggleFilterList } from 'wails/config/config';
+import * as config from 'wails/config/models';
+import { FilterListType } from 'wails/config/models';
 
 import { CreateFilterList } from './CreateFilterList';
 import { ExportFilterList } from './ExportFilterList';
 import { ImportFilterList } from './ImportFilterList';
-import { FilterListType } from './types';
 
 import './index.css';
 
@@ -30,7 +31,7 @@ export function FilterLists() {
 
   const fetchLists = async () => {
     const filterLists = await GetFilterLists();
-    setState({ ...state, filterLists, loading: false });
+    setState({ ...state, filterLists: filterLists ?? [], loading: false });
   };
 
   useEffect(() => {
@@ -39,13 +40,13 @@ export function FilterLists() {
     })();
   }, []);
 
-  const [type, setType] = useState<FilterListType>(FilterListType.GENERAL);
+  const [type, setType] = useState<FilterListType>(FilterListType.FilterListTypeGeneral);
 
   return (
     <>
       <div className="filter-lists__header">
         <Select
-          items={Object.values(FilterListType)}
+          items={Object.values(FilterListType).filter((type) => type !== FilterListType.$zero)}
           itemRenderer={(item) => (
             <MenuItem
               key={item}
@@ -73,18 +74,18 @@ export function FilterLists() {
           <Button text={t(`filterTypes.${type}`)} endIcon="caret-down" />
         </Select>
 
-        {type === FilterListType.DIGITAL_WELLBEING && (
+        {type === FilterListType.FilterListTypeDigitalWellbeing && (
           <Button
             icon="help"
             onClick={() => {
-              BrowserOpenURL(NO_DOOMSCROLL_URL);
+              Browser.OpenURL(NO_DOOMSCROLL_URL);
             }}
           >
             {t('filterLists.whatIsThis')}
           </Button>
         )}
 
-        {type === FilterListType.CUSTOM && (
+        {type === FilterListType.FilterListTypeCustom && (
           <PopoverNext
             content={
               <Menu>
@@ -106,13 +107,13 @@ export function FilterLists() {
           <FilterListItem
             key={filterList.url}
             filterList={filterList}
-            showDelete={type === FilterListType.CUSTOM}
+            showDelete={type === FilterListType.FilterListTypeCustom}
             onRemoved={fetchLists}
             onToggled={fetchLists}
           />
         ))}
 
-      {type === FilterListType.CUSTOM && <CreateFilterList onAdd={fetchLists} />}
+      {type === FilterListType.FilterListTypeCustom && <CreateFilterList onAdd={fetchLists} />}
     </>
   );
 }
@@ -155,7 +156,7 @@ export function FilterListItem({
               } catch (err) {
                 setSwitchChecked(initial);
                 AppToaster.show({
-                  message: t('filterLists.toggleError', { error: String(err) }),
+                  message: t('filterLists.toggleError', { error: errorMessage(err) }),
                   intent: 'danger',
                 });
               }
@@ -207,7 +208,7 @@ export function FilterListItem({
             intent="none"
             className="filter-lists__list-button"
             onClick={() => {
-              BrowserOpenURL(filterList.url);
+              Browser.OpenURL(filterList.url);
             }}
           >
             {t('filterLists.goTo')}
@@ -229,7 +230,7 @@ export function FilterListItem({
                 await RemoveFilterList(filterList.url);
               } catch (err) {
                 AppToaster.show({
-                  message: t('filterLists.removeError', { error: String(err) }),
+                  message: t('filterLists.removeError', { error: errorMessage(err) }),
                   intent: 'danger',
                 });
               }

@@ -2,11 +2,12 @@ import { Button, Callout, FormGroup, Radio, RadioGroup, Tooltip } from '@bluepri
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { SelectAppForRouting } from 'wails/go/app/App';
-import { GetRouting, SetRouting } from 'wails/go/config/Config';
-import { config } from 'wails/go/models';
+import { SelectAppForRouting } from 'wails/app/app';
+import { GetRouting, SetRouting } from 'wails/config/config';
+import * as config from 'wails/config/models';
 
 export function AppRoutingSettings() {
   const { t } = useTranslation();
@@ -21,7 +22,9 @@ export function AppRoutingSettings() {
 
   const loading = routing === null;
   const disabled = loading || isProxyRunning;
-  const showAllowlistEmptyWarning = routing?.mode === config.RoutingMode.ALLOWLIST && routing.appPaths.length === 0;
+  // Null when the config has no app list.
+  const appPaths = routing?.appPaths ?? [];
+  const showAllowlistEmptyWarning = routing?.mode === config.RoutingMode.RoutingModeAllowlist && appPaths.length === 0;
 
   async function saveRouting(nextRouting: config.RoutingConfig) {
     const previousRouting = routing;
@@ -31,7 +34,7 @@ export function AppRoutingSettings() {
     } catch (err) {
       setRoutingState(previousRouting);
       AppToaster.show({
-        message: t('appRoutingSettings.saveError', { error: err }),
+        message: t('appRoutingSettings.saveError', { error: errorMessage(err) }),
         intent: 'danger',
       });
     }
@@ -47,17 +50,17 @@ export function AppRoutingSettings() {
       path = await SelectAppForRouting();
     } catch (err) {
       AppToaster.show({
-        message: t('appRoutingSettings.selectError', { error: err }),
+        message: t('appRoutingSettings.selectError', { error: errorMessage(err) }),
         intent: 'danger',
       });
       return;
     }
 
-    if (!path || routing.appPaths.includes(path)) {
+    if (!path || appPaths.includes(path)) {
       return;
     }
 
-    await saveRouting({ ...routing, appPaths: [...routing.appPaths, path] });
+    await saveRouting({ ...routing, appPaths: [...appPaths, path] });
   }
 
   async function removeApp(path: string) {
@@ -65,7 +68,7 @@ export function AppRoutingSettings() {
       return;
     }
 
-    await saveRouting({ ...routing, appPaths: routing.appPaths.filter((app) => app !== path) });
+    await saveRouting({ ...routing, appPaths: appPaths.filter((app) => app !== path) });
   }
 
   return (
@@ -80,16 +83,16 @@ export function AppRoutingSettings() {
               const mode = event.currentTarget.value as config.RoutingMode;
               void saveRouting({ ...routing, mode });
             }}
-            selectedValue={routing?.mode ?? config.RoutingMode.BLOCKLIST}
+            selectedValue={routing?.mode ?? config.RoutingMode.RoutingModeBlocklist}
           >
             <Radio
               label={t('appRoutingSettings.blocklistMode') as string}
-              value={config.RoutingMode.BLOCKLIST}
+              value={config.RoutingMode.RoutingModeBlocklist}
               disabled={disabled}
             />
             <Radio
               label={t('appRoutingSettings.allowlistMode') as string}
-              value={config.RoutingMode.ALLOWLIST}
+              value={config.RoutingMode.RoutingModeAllowlist}
               disabled={disabled}
             />
           </RadioGroup>
@@ -101,7 +104,7 @@ export function AppRoutingSettings() {
           )}
 
           <div className="settings-manager__app-routing-list">
-            {(routing?.appPaths ?? []).map((path) => (
+            {appPaths.map((path) => (
               <div className="settings-manager__app-routing-app" key={path}>
                 <div className="settings-manager__app-routing-app-name">{appDisplayName(path)}</div>
                 <div className="settings-manager__app-routing-app-path bp6-text-muted">{path}</div>

@@ -3,9 +3,10 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useDebouncedCallback } from 'use-debounce';
 
+import { errorMessage } from '@/common/errorMessage';
 import { AppToaster } from '@/common/toaster';
 import { useProxyState } from '@/context/ProxyStateContext';
-import { GetPACPort, SetPACPort } from 'wails/go/config/Config';
+import { GetPACPort, SetPACPort } from 'wails/config/config';
 
 export function PACPortInput() {
   const { t } = useTranslation();
@@ -27,7 +28,7 @@ export function PACPortInput() {
       await SetPACPort(port);
     } catch (ex) {
       AppToaster.show({
-        message: t('pacPortInput.setError', { error: ex }),
+        message: t('pacPortInput.setError', { error: errorMessage(ex) }),
         intent: 'danger',
       });
     }

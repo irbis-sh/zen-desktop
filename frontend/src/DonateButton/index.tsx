@@ -1,7 +1,6 @@
 import { Button, Icon } from '@blueprintjs/core';
+import { Browser } from '@wailsio/runtime';
 import { useTranslation } from 'react-i18next';
-
-import { BrowserOpenURL } from 'wails/runtime/runtime';
 
 import './index.css';
 
@@ -14,7 +13,7 @@ export function DonateButton() {
     <Button
       icon={<Icon icon="heart" className="donate-button__icon" />}
       variant="outlined"
-      onClick={() => BrowserOpenURL(LINK)}
+      onClick={() => Browser.OpenURL(LINK)}
     >
       {t('donate')}
     </Button>

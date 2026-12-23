@@ -35,9 +35,9 @@
             pkg-config
             gtk3
             webkitgtk_4_1
-            # Last, so that go_1_27 and nodejs_24 come before the default
-            # go and nodejs that wails propagates on PATH.
-            wails
+            libx11
+            # For `task dev` and `task bindings`. Its version must match go.mod's.
+            wails3
           ];
         };
       });
