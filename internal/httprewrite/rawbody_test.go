@@ -3,6 +3,8 @@ package httprewrite_test
 import (
 	"bytes"
 	"io"
+	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -35,6 +37,32 @@ func TestBufferRewriteKeepsEncoding(t *testing.T) {
 	}
 	if ce := res.Header.Get("Content-Encoding"); ce != "" {
 		t.Errorf("Content-Encoding = %q, want none", ce)
+	}
+}
+
+func TestRewriteLeavesResponseWithoutBodyUnchanged(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		rewrite func(res *http.Response) error
+	}{
+		{"BufferRewrite", func(res *http.Response) error { return httprewrite.BufferRewrite(res, nil) }},
+		{"StreamRewriteHTML", func(res *http.Response) error { return httprewrite.StreamRewriteHTML(res, nil) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			res, want := newHeadHTTPResponse(), newHeadHTTPResponse()
+			if err := tt.rewrite(res); err != nil {
+				t.Fatalf("rewrite error: %v", err)
+			}
+			if !reflect.DeepEqual(res, want) {
+				t.Errorf("response = %+v, want %+v", res, want)
+			}
+		})
 	}
 }
 
@@ -174,6 +202,20 @@ func TestZstdStopReadingEarly(t *testing.T) {
 		}
 		res.Body.Close()
 	})
+}
+
+// newHeadHTTPResponse returns a reply to a HEAD request for a gzipped page.
+func newHeadHTTPResponse() *http.Response {
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header: http.Header{
+			"Content-Type":     []string{"text/html"},
+			"Content-Encoding": []string{"gzip"},
+			"Content-Length":   []string{"1234"},
+		},
+		Body:          http.NoBody,
+		ContentLength: 1234,
+	}
 }
 
 // zstdStreamFrame compresses body as a stream and checks that the frame declares the given window.

@@ -24,7 +24,15 @@ import (
 // as it would without Zen. UTF-16 is the exception: it is converted to UTF-8 and Content-Type is
 // relabelled. Processors must only insert ASCII and find insertion points by matching ASCII markup.
 // Before parsing or matching an inline script, they must check it with [IsUTF8Script].
+//
+// A response whose Body is [http.NoBody], such as a reply to a HEAD request or most 304s, is left as
+// it is, and the processor isn't called. Its Content-Encoding and Content-Length can still describe
+// the body that wasn't sent.
 func StreamRewriteHTML(res *http.Response, processor func(src io.ReadCloser, dst *io.PipeWriter)) error {
+	if res.Body == http.NoBody {
+		return nil
+	}
+
 	body, err := decompressBody(res)
 	if err != nil {
 		return err
@@ -71,7 +79,15 @@ func StreamRewriteHTML(res *http.Response, processor func(src io.ReadCloser, dst
 // with the transformed version.
 //
 // The processor gets the body in its original character encoding, and Content-Type is left alone.
+//
+// A response whose Body is [http.NoBody], such as a reply to a HEAD request or most 304s, is left as
+// it is, and the processor isn't called. Its Content-Encoding and Content-Length can still describe
+// the body that wasn't sent.
 func BufferRewrite(res *http.Response, processor func(src []byte) []byte) error {
+	if res.Body == http.NoBody {
+		return nil
+	}
+
 	body, err := decompressBody(res)
 	if err != nil {
 		return err

@@ -12,11 +12,7 @@ import (
 
 // patchMetaCSPsBatch mutates HTML <meta> tags for multiple CSP operations in a single pass.
 func patchMetaCSPsBatch(res *http.Response, operations []PatchOperation) error {
-	if res.Body == nil || res.Body == http.NoBody {
-		return nil
-	}
-
-	err := httprewrite.StreamRewriteHTML(res, func(src io.ReadCloser, dst *io.PipeWriter) {
+	return httprewrite.StreamRewriteHTML(res, func(src io.ReadCloser, dst *io.PipeWriter) {
 		defer src.Close()
 
 		z := html.NewTokenizer(src)
@@ -92,6 +88,4 @@ func patchMetaCSPsBatch(res *http.Response, operations []PatchOperation) error {
 			}
 		}
 	})
-
-	return err
 }
