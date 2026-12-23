@@ -26,14 +26,14 @@
     "@vitejs/plugin-react": "6.0.5",
     "@wailsio/runtime": "3.1.0",
     "babel-plugin-react-compiler": "1.0.0",
-    "i18next": "26.0.3",
+    "i18next": "26.7.2",
     "is-emoji-supported": "0.0.5",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-i18next": "17.0.2",
     "typescript": "6.0.2",
     "use-debounce": "10.1.1",
-    "vite": "8.2.0"
+    "vite": "8.4.5"
   },
   "devDependencies": {
     "@dword-design/eslint-plugin-import-alias": "8.1.8",
