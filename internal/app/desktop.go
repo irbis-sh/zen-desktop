@@ -39,6 +39,9 @@ type desktop struct {
 	started chan struct{}
 }
 
+// Run creates the application with its window and tray, and blocks until the app exits.
+// hidden starts it without showing the window. macOS ignores hidden unless the menu bar
+// setting is on.
 func Run(zen *App, assets fs.FS, hidden bool) error {
 	d := &desktop{
 		hideOnClose: trayAvailable(),
@@ -76,9 +79,13 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		Windows: application.WindowsOptions{
 			DisableQuitOnLastWindowClosed: true,
 			WndProcInterceptor: func(_ uintptr, msg uint32, wParam, _ uintptr) (uintptr, bool) {
-				// Wails calls Quit on WM_ENDSESSION even when Windows cancels the session end.
 				const wmEndSession = 0x0016
-				return 0, msg == wmEndSession && wParam == 0
+				if msg != wmEndSession {
+					return 0, false
+				}
+				zen.sessionEnding.Store(wParam != 0)
+				// Wails calls Quit on WM_ENDSESSION even when Windows cancels the session end.
+				return 0, wParam == 0
 			},
 		},
 		SingleInstance: &application.SingleInstanceOptions{
@@ -121,6 +128,10 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 	}
 
 	d.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if d.tray != nil {
+			// See setTrayVisible.
+			d.tray.Show()
+		}
 		close(d.started)
 	})
 	// Wails' own handler shows every hidden window, the tray panel included.
@@ -226,6 +237,9 @@ func (d *desktop) setTrayVisible(visible bool) {
 		tray.SetIcon(trayIcon).OnClick(d.showWindow)
 	}
 	d.tray = tray
+	// macOS remembers that an earlier run hid the item and applies that to a new one.
+	// This does nothing before the application has started, so Run repeats it then.
+	tray.Show()
 }
 
 // newTrayPanel creates the window that opens under the menu bar item.
@@ -248,6 +262,11 @@ func (d *desktop) onWindowClosing(event *application.WindowEvent) {
 	event.Cancel()
 	if !d.hideOnClose {
 		d.app.Quit()
+		return
+	}
+	if runtime.GOOS == "darwin" && !d.menuBar.Load() {
+		// Hiding the app, as v2 did, returns focus to the previous app and lets Cmd+Tab bring the window back.
+		application.InvokeAsync(d.app.Hide)
 		return
 	}
 	d.window.Hide()

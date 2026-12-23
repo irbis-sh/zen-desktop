@@ -14,6 +14,7 @@ func initialWindowTheme() application.Theme {
 }
 
 // SetWindowTheme sets the Windows title bar's theme, which would otherwise follow the OS.
+// It does nothing on other systems.
 func (a *App) SetWindowTheme(dark bool) {
 	application.InvokeAsync(func() {
 		w32.SetTheme(uintptr(a.desktop.window.NativeWindow()), dark)
