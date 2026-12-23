@@ -388,5 +388,6 @@
       "appPaths": []
     }
   },
-  "updatePolicy": "automatic"
+  "updatePolicy": "automatic",
+  "hideToMenuBarOnClose": true
 }

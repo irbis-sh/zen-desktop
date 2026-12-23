@@ -174,8 +174,8 @@
     "placeholder": "ここにカスタムルールを追加してください..."
   },
   "hideToMenuBarOnClose": {
-    "description": "ウィンドウを閉じるとDockアイコンが非表示になります。Zenは動作を続けます。",
-    "label": "ウィンドウを閉じたらメニューバーに隠す",
+    "description": "ウィンドウを閉じると、Zen は Dock ではなくメニューバーに残ります。",
+    "label": "メニューバーに表示",
     "saveError": "メニューバーの設定を変更できませんでした：{{error}}"
   },
   "settings": {

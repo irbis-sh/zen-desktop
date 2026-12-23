@@ -1,6 +1,8 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -40,19 +42,38 @@ func TestLocaleReachesI18n(t *testing.T) {
 func TestHideToMenuBarOnClosePersists(t *testing.T) {
 	c := newTestConfig(t)
 
-	if c.GetHideToMenuBarOnClose() {
-		t.Fatal("GetHideToMenuBarOnClose() = true, want false")
+	if !c.GetHideToMenuBarOnClose() {
+		t.Fatal("in a new config, GetHideToMenuBarOnClose() = false, want true")
 	}
-	if err := c.SetHideToMenuBarOnClose(true); err != nil {
-		t.Fatalf("SetHideToMenuBarOnClose(true): %v", err)
+	if err := c.SetHideToMenuBarOnClose(false); err != nil {
+		t.Fatalf("SetHideToMenuBarOnClose(false): %v", err)
 	}
 
 	reloaded, err := New()
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if !reloaded.GetHideToMenuBarOnClose() {
-		t.Error("after reload, GetHideToMenuBarOnClose() = false, want true")
+	if reloaded.GetHideToMenuBarOnClose() {
+		t.Error("after reload, GetHideToMenuBarOnClose() = true, want false")
+	}
+}
+
+func TestHideToMenuBarOnCloseStaysOffInOlderConfig(t *testing.T) {
+	prevConfigDir := ConfigDir
+	ConfigDir = t.TempDir()
+	t.Cleanup(func() { ConfigDir = prevConfigDir })
+
+	// Configs from before the setting existed lack its key.
+	if err := os.WriteFile(filepath.Join(ConfigDir, "config.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatalf("write config file: %v", err)
+	}
+
+	c, err := New()
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if c.GetHideToMenuBarOnClose() {
+		t.Error("GetHideToMenuBarOnClose() = true, want false")
 	}
 }
 

@@ -30,7 +30,7 @@ type desktop struct {
 	trayMenu    *application.Menu
 	// tray is nil on macOS until the menu bar setting is first on.
 	tray *application.SystemTray
-	// menuBar is the macOS setting to hide to the menu bar on close.
+	// menuBar is the macOS menu bar setting. It stays false on other systems, whatever the config says.
 	menuBar atomic.Bool
 	// started is closed later than App.startupDone, once the application has started:
 	// Show does nothing before that, and a second instance can call showWindow by then.
