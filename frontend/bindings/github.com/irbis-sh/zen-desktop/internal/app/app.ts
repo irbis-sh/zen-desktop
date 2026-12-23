@@ -55,7 +55,7 @@ export function OpenLogsDirectory(): $CancellablePromise<void> {
 
 /**
  * RestartApplication schedules a relaunch of the application and quits.
- * The replacement process is spawned by [App.runPendingRestart] only after the
+ * The replacement process is spawned by runPendingRestart only after the
  * Wails application has shut down: spawned here, it would find the
  * single-instance lock held for the whole shutdown, hand its arguments to this
  * dying process and exit instead of starting up. Spawning it late narrows that
@@ -87,6 +87,7 @@ export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<v
 
 /**
  * SetWindowTheme sets the Windows title bar's theme, which would otherwise follow the OS.
+ * It does nothing on other systems.
  */
 export function SetWindowTheme($0: boolean): $CancellablePromise<void> {
     return $Call.ByID(2613426816, $0);

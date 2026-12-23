@@ -22,7 +22,7 @@ export function AppRoutingSettings() {
 
   const loading = routing === null;
   const disabled = loading || isProxyRunning;
-  // Go encodes an empty list as null.
+  // Null when the config has no app list.
   const appPaths = routing?.appPaths ?? [];
   const showAllowlistEmptyWarning = routing?.mode === config.RoutingMode.RoutingModeAllowlist && appPaths.length === 0;
 

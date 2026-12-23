@@ -87,8 +87,10 @@ type App struct {
 	pendingRestartStart bool
 	// quitConfirmed is set once the user chose to quit despite a proxy stop error.
 	quitConfirmed atomic.Bool
-	// quitAsking is set while that choice is shown, so repeated quits don't open more dialogs.
-	quitAsking atomic.Bool
+	// quitting is set while a quit waits for the proxy to stop or for that choice.
+	quitting atomic.Bool
+	// sessionEnding is set while Windows is logging the user out or shutting down.
+	sessionEnding atomic.Bool
 }
 
 // NewApp initializes the app.
@@ -123,6 +125,7 @@ func NewApp(appConfig *config.Config, startOnDomReady bool) (*App, error) {
 	}, nil
 }
 
+// ServiceStartup finishes initialization. Wails calls it once, when the application starts.
 func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error {
 	a.frontendEvents = newFrontendEvents(a.desktop.app.Event)
 	a.config.RunMigrations()
@@ -147,23 +150,31 @@ func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error 
 	return nil
 }
 
-// shouldQuit runs when the user asks to quit. Returning false keeps the app running.
-// Wails dialogs don't block, so on a proxy stop error it asks in the background
-// and quits again if the user confirms.
+// shouldQuit runs on the main thread when the user asks to quit. Returning false keeps
+// the app running. Stopping the proxy can take seconds, so it happens in the background,
+// and the app then quits again or, on an error, asks the user first.
 func (a *App) shouldQuit() bool {
 	if a.quitConfirmed.Load() {
 		return true
 	}
-	if a.quitAsking.Load() {
+	if a.sessionEnding.Load() {
+		// Windows ends the process once this returns, so the system proxy must be cleared by then.
+		a.StopProxy()
+		return true
+	}
+	if a.quitting.Swap(true) {
 		return false
 	}
 	log.Println("shutting down")
-	if err := a.StopProxy(); err != nil {
-		a.quitAsking.Store(true)
-		go a.confirmQuit(err)
-		return false
-	}
-	return true
+	go func() {
+		if err := a.StopProxy(); err != nil {
+			a.confirmQuit(err)
+			return
+		}
+		a.quitConfirmed.Store(true)
+		a.desktop.app.Quit()
+	}()
+	return false
 }
 
 func (a *App) confirmQuit(err error) {
@@ -175,8 +186,7 @@ func (a *App) confirmQuit(err error) {
 		AttachToWindow(d.window)
 	yes := dialog.AddButton("Yes").OnClick(func() {
 		a.quitConfirmed.Store(true)
-		// Quit waits for the main thread, which is the one running this handler.
-		go d.app.Quit()
+		d.app.Quit()
 	})
 	// Wails runs the cancel button's handler when the dialog is dismissed.
 	no := dialog.AddButton("No").OnClick(func() {
@@ -185,7 +195,7 @@ func (a *App) confirmQuit(err error) {
 		a.restartMu.Lock()
 		a.pendingRestart = false
 		a.restartMu.Unlock()
-		a.quitAsking.Store(false)
+		a.quitting.Store(false)
 	})
 	dialog.SetDefaultButton(yes).SetCancelButton(no).Show()
 }
@@ -672,7 +682,7 @@ func (a *App) IsNoSelfUpdate() bool {
 }
 
 // RestartApplication schedules a relaunch of the application and quits.
-// The replacement process is spawned by [App.runPendingRestart] only after the
+// The replacement process is spawned by runPendingRestart only after the
 // Wails application has shut down: spawned here, it would find the
 // single-instance lock held for the whole shutdown, hand its arguments to this
 // dying process and exit instead of starting up. Spawning it late narrows that
