@@ -19,6 +19,12 @@ import (
 //go:embed icons/tray.png
 var trayIcon []byte
 
+// trayIconDarwin has padding around the shield. Wails scales the image to the full
+// thickness of the menu bar (22 pt), and menu bar icons are normally about 16 pt tall.
+//
+//go:embed icons/tray-darwin.png
+var trayIconDarwin []byte
+
 type desktop struct {
 	app        *application.App
 	window     *application.WebviewWindow
@@ -205,7 +211,7 @@ func (d *desktop) setTrayVisible(visible bool) {
 	tray.SetTooltip(constants.AppName)
 	switch runtime.GOOS {
 	case "darwin":
-		tray.SetTemplateIcon(trayIcon)
+		tray.SetTemplateIcon(trayIconDarwin)
 	case "windows":
 		tray.SetIcon(trayIcon).OnClick(tray.ShowMenu)
 	case "linux":
