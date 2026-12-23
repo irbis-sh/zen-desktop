@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/irbis-sh/zen-desktop/internal/autostart"
 )
 
 type migration struct {
@@ -58,6 +60,28 @@ var migrations = []migration{
 		}
 
 		return removeLegacyFolders(dirs, keep)
+	}},
+	{"turn on the macOS menu bar setting", func(c *Config) error {
+		if runtime.GOOS != "darwin" {
+			return nil
+		}
+
+		if err := c.SetHideToMenuBarOnClose(true); err != nil {
+			return err
+		}
+
+		// A login item from before the setting existed lacks --hidden, so Zen would
+		// open its window at every login. Enable rewrites it.
+		m := autostart.Manager{}
+		if enabled, err := m.IsEnabled(); err != nil {
+			return fmt.Errorf("check autostart: %w", err)
+		} else if !enabled {
+			return nil
+		}
+		if err := m.Enable(); err != nil {
+			return fmt.Errorf("rewrite login item: %w", err)
+		}
+		return nil
 	}},
 }
 

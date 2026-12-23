@@ -113,9 +113,7 @@ type Config struct {
 
 	Locale string `json:"locale"`
 	// HideToMenuBarOnClose is macOS-only. It adds the menu bar item, and closing the
-	// window then hides the Dock icon. default-config.json turns it on for new installs,
-	// on every OS. There is deliberately no migration: older configs lack the key and
-	// keep it off, so that the Dock icon doesn't disappear after an update.
+	// window then hides the Dock icon. Other systems ignore it, although it is on there too.
 	HideToMenuBarOnClose bool `json:"hideToMenuBarOnClose"`
 
 	// firstLaunch is true if the application is being run for the first time.

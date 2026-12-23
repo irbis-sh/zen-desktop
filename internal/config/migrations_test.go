@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -110,6 +112,65 @@ func TestFirstLaunchConfigSkipsMigrations(t *testing.T) {
 
 	if len(ran) > 0 {
 		t.Errorf("next launch ran %v, want none", ran)
+	}
+}
+
+func TestMenuBarMigration(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("the setting is macOS-only")
+	}
+
+	tests := []struct {
+		name      string
+		loginItem bool
+	}{
+		{"without a login item", false},
+		{"with a login item", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// The login item is under the home directory.
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			loginItem := filepath.Join(home, "Library", "LaunchAgents", "net.zenprivacy.zen.plist")
+			if tt.loginItem {
+				writeFile(t, loginItem, "<string>--start</string>")
+			}
+
+			prevConfigDir := ConfigDir
+			ConfigDir = t.TempDir()
+			t.Cleanup(func() { ConfigDir = prevConfigDir })
+			writeFile(t, filepath.Join(ConfigDir, "config.json"), "{}")
+			writeFile(t, filepath.Join(ConfigDir, "applied_migrations"), "1")
+
+			c, err := New()
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			c.runMigrations()
+
+			reloaded, err := New()
+			if err != nil {
+				t.Fatalf("New after migrating: %v", err)
+			}
+			if !reloaded.GetHideToMenuBarOnClose() {
+				t.Error("GetHideToMenuBarOnClose() = false, want true")
+			}
+
+			data, err := os.ReadFile(loginItem)
+			if !tt.loginItem {
+				if !os.IsNotExist(err) {
+					t.Errorf("read login item: %v, want not exist", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("read login item: %v", err)
+			}
+			if !strings.Contains(string(data), "--hidden") {
+				t.Errorf("login item is %q, want it to pass --hidden", data)
+			}
+		})
 	}
 }
 

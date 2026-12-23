@@ -41,6 +41,9 @@ type desktop struct {
 // hidden starts it without showing the window. macOS ignores hidden unless the menu bar
 // setting is on.
 func Run(zen *App, assets fs.FS, hidden bool) error {
+	// First, because a migration can change settings that are read below.
+	zen.config.RunMigrations()
+
 	d := &desktop{
 		hideOnClose: trayAvailable(),
 		started:     make(chan struct{}),
@@ -165,15 +168,6 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	d := a.desktop
 	d.menuBar.Store(enabled)
 	d.setTrayVisible(enabled)
-	if enabled {
-		// A login item written by an earlier version lacks --hidden.
-		m := autostart.Manager{}
-		if on, err := m.IsEnabled(); err == nil && on {
-			if err := m.Enable(); err != nil {
-				log.Printf("failed to update the login item: %v", err)
-			}
-		}
-	}
 	return nil
 }
 
