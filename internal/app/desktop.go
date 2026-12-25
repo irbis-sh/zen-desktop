@@ -19,15 +19,27 @@ import (
 //go:embed icons/tray.png
 var trayIcon []byte
 
+// trayIconOff is the shield in grey, shown while protection is off.
+//
+//go:embed icons/tray-off.png
+var trayIconOff []byte
+
 // trayIconDarwin has padding around the shield. Wails scales the image to the full
 // thickness of the menu bar (22 pt), and menu bar icons are normally about 16 pt tall.
 //
 //go:embed icons/tray-darwin.png
 var trayIconDarwin []byte
 
+// trayIconDarwinOff is the shield as an outline, shown while protection is off.
+//
+//go:embed icons/tray-darwin-off.png
+var trayIconDarwinOff []byte
+
 type desktop struct {
-	app        *application.App
-	window     *application.WebviewWindow
+	app    *application.App
+	window *application.WebviewWindow
+	// status is the disabled line at the top of the tray menu.
+	status     *application.MenuItem
 	protection *application.MenuItem
 	// protectionOn is whether the protection item reads "Stop".
 	protectionOn atomic.Bool
@@ -146,6 +158,8 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 func (a *App) setupTray() {
 	d := a.desktop
 	menu := d.app.Menu.New()
+	d.status = menu.Add("Protection is off").SetEnabled(false)
+	menu.AddSeparator()
 	menu.Add("Open").OnClick(func(*application.Context) { d.showWindow() })
 	d.protection = menu.Add("Start").OnClick(func(*application.Context) {
 		// Decided by what the label showed, so a second click during a slow start
@@ -204,17 +218,16 @@ func (d *desktop) setTrayVisible(visible bool) {
 	tray := d.app.SystemTray.New().SetMenu(d.trayMenu)
 	tray.SetTooltip(constants.AppName)
 	switch runtime.GOOS {
-	case "darwin":
-		tray.SetTemplateIcon(trayIconDarwin)
 	case "windows":
-		tray.SetIcon(trayIcon).OnClick(tray.ShowMenu)
+		tray.OnClick(tray.ShowMenu)
 	case "linux":
 		// Without a label, Wails names the StatusNotifier item "Wails".
 		tray.SetLabel(constants.AppName)
 		// The tray item is not a menu, so hosts send a left click as Activate.
-		tray.SetIcon(trayIcon).OnClick(d.showWindow)
+		tray.OnClick(d.showWindow)
 	}
 	d.tray = tray
+	setTrayIcon(tray, d.protectionOn.Load())
 	// macOS remembers that an earlier run hid the item and applies that to a new one.
 	// This does nothing before the application has started, so Run repeats it then.
 	tray.Show()
@@ -248,18 +261,41 @@ func (d *desktop) showWindow() {
 	d.window.Focus()
 }
 
-func (d *desktop) setProtectionLabel(running bool) {
+// setTrayIcon sets the shield for whether protection is on. While it is off, the shield
+// is an outline on macOS and grey elsewhere, where an outline could be hard to see.
+func setTrayIcon(tray *application.SystemTray, on bool) {
+	if runtime.GOOS == "darwin" {
+		icon := trayIconDarwinOff
+		if on {
+			icon = trayIconDarwin
+		}
+		tray.SetTemplateIcon(icon)
+		return
+	}
+	icon := trayIconOff
+	if on {
+		icon = trayIcon
+	}
+	tray.SetIcon(icon)
+}
+
+// showProtection updates the tray's icon and menu for whether protection is on.
+func (d *desktop) showProtection(on bool) {
 	if d.protection == nil {
 		return
 	}
-	label := "Start"
-	if running {
-		label = "Stop"
+	status, label := "Protection is off", "Start"
+	if on {
+		status, label = "Protection is on", "Stop"
 	}
 	// Proxy transitions hold proxyMu. The native quit hook can be waiting for that lock.
 	application.InvokeAsync(func() {
+		d.status.SetLabel(status)
 		d.protection.SetLabel(label)
-		d.protectionOn.Store(running)
+		d.protectionOn.Store(on)
+		if d.tray != nil {
+			setTrayIcon(d.tray, on)
+		}
 	})
 }
 
