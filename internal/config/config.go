@@ -112,8 +112,9 @@ type Config struct {
 	DNS DNSConfig `json:"dns"`
 
 	Locale string `json:"locale"`
-	// HideToMenuBarOnClose is macOS-only: closing the window also hides the Dock icon.
-	HideToMenuBarOnClose bool `json:"hideToMenuBarOnClose,omitempty"`
+	// HideToMenuBarOnClose is macOS-only. It adds the menu bar item, and closing the
+	// window then hides the Dock icon. Other systems ignore it, although it is on there too.
+	HideToMenuBarOnClose bool `json:"hideToMenuBarOnClose"`
 
 	// firstLaunch is true if the application is being run for the first time.
 	firstLaunch bool

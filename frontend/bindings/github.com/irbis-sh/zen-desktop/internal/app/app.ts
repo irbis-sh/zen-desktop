@@ -49,13 +49,6 @@ export function IsNoSelfUpdate(): $CancellablePromise<boolean> {
     return $Call.ByID(3210338729);
 }
 
-/**
- * IsProxyRunning is for the tray panel, which can load after the proxy's events.
- */
-export function IsProxyRunning(): $CancellablePromise<boolean> {
-    return $Call.ByID(2381565006);
-}
-
 export function OpenLogsDirectory(): $CancellablePromise<void> {
     return $Call.ByID(819438381);
 }
@@ -98,13 +91,6 @@ export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<v
  */
 export function SetWindowTheme($0: boolean): $CancellablePromise<void> {
     return $Call.ByID(2613426816, $0);
-}
-
-/**
- * ShowWindow opens the main window. The tray panel calls it.
- */
-export function ShowWindow(): $CancellablePromise<void> {
-    return $Call.ByID(2073012348);
 }
 
 /**

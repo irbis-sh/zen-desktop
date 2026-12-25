@@ -103,6 +103,7 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteF
 	p.netDialer = &net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: dialKeepAlive,
+		Control:   dialControl,
 	}
 	if resolver != nil {
 		d := *p.netDialer

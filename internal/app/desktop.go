@@ -19,11 +19,15 @@ import (
 //go:embed icons/tray.png
 var trayIcon []byte
 
+// trayIconDarwin has padding around the shield. Wails scales the image to the full
+// thickness of the menu bar (22 pt), and menu bar icons are normally about 16 pt tall.
+//
+//go:embed icons/tray-darwin.png
+var trayIconDarwin []byte
+
 type desktop struct {
-	app    *application.App
-	window *application.WebviewWindow
-	// windowURL is the frontend's address, which the tray panel loads too.
-	windowURL  string
+	app        *application.App
+	window     *application.WebviewWindow
 	protection *application.MenuItem
 	// protectionOn is whether the protection item reads "Stop".
 	protectionOn atomic.Bool
@@ -32,7 +36,7 @@ type desktop struct {
 	trayMenu    *application.Menu
 	// tray is nil on macOS until the menu bar setting is first on.
 	tray *application.SystemTray
-	// menuBar is the macOS setting to hide to the menu bar on close.
+	// menuBar is the macOS menu bar setting. It stays false on other systems, whatever the config says.
 	menuBar atomic.Bool
 	// started is closed later than App.startupDone, once the application has started:
 	// Show does nothing before that, and a second instance can call showWindow by then.
@@ -43,6 +47,9 @@ type desktop struct {
 // hidden starts it without showing the window. macOS ignores hidden unless the menu bar
 // setting is on.
 func Run(zen *App, assets fs.FS, hidden bool) error {
+	// First, because a migration can change settings that are read below.
+	zen.config.RunMigrations()
+
 	d := &desktop{
 		hideOnClose: trayAvailable(),
 		started:     make(chan struct{}),
@@ -100,7 +107,6 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 		// Keep the packaged WebKit origin used by v2 so localStorage retains the theme.
 		windowURL = "wails://wails/"
 	}
-	d.windowURL = windowURL
 	d.window = d.app.Window.NewWithOptions(application.WebviewWindowOptions{
 		URL:           windowURL,
 		Name:          "main",
@@ -133,13 +139,6 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 			d.tray.Show()
 		}
 		close(d.started)
-	})
-	// Wails' own handler shows every hidden window, the tray panel included.
-	d.app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(e *application.ApplicationEvent) {
-		e.Cancel()
-		if !e.Context().HasVisibleWindows() {
-			d.showWindow()
-		}
 	})
 	return d.app.Run()
 }
@@ -175,26 +174,7 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	d := a.desktop
 	d.menuBar.Store(enabled)
 	d.setTrayVisible(enabled)
-	if enabled {
-		// A login item written by an earlier version lacks --hidden.
-		m := autostart.Manager{}
-		if on, err := m.IsEnabled(); err == nil && on {
-			if err := m.Enable(); err != nil {
-				log.Printf("failed to update the login item: %v", err)
-			}
-		}
-	}
 	return nil
-}
-
-// ShowWindow opens the main window. The tray panel calls it.
-func (a *App) ShowWindow() {
-	a.desktop.showWindow()
-}
-
-// IsProxyRunning is for the tray panel, which can load after the proxy's events.
-func (a *App) IsProxyRunning() bool {
-	return a.desktop.protectionOn.Load()
 }
 
 func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
@@ -225,9 +205,7 @@ func (d *desktop) setTrayVisible(visible bool) {
 	tray.SetTooltip(constants.AppName)
 	switch runtime.GOOS {
 	case "darwin":
-		tray.SetTemplateIcon(trayIcon)
-		// A left click opens the panel. A right click still opens the menu.
-		tray.AttachWindow(d.newTrayPanel()).WindowOffset(6)
+		tray.SetTemplateIcon(trayIconDarwin)
 	case "windows":
 		tray.SetIcon(trayIcon).OnClick(tray.ShowMenu)
 	case "linux":
@@ -240,22 +218,6 @@ func (d *desktop) setTrayVisible(visible bool) {
 	// macOS remembers that an earlier run hid the item and applies that to a new one.
 	// This does nothing before the application has started, so Run repeats it then.
 	tray.Show()
-}
-
-// newTrayPanel creates the window that opens under the menu bar item.
-func (d *desktop) newTrayPanel() *application.WebviewWindow {
-	return d.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Name:            "tray",
-		URL:             d.windowURL + "#tray",
-		Width:           280,
-		Height:          372,
-		Frameless:       true,
-		DisableResize:   true,
-		AlwaysOnTop:     true,
-		Hidden:          true,
-		HideOnFocusLost: true,
-		HideOnEscape:    true,
-	})
 }
 
 func (d *desktop) onWindowClosing(event *application.WindowEvent) {

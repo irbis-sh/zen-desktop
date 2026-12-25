@@ -98,14 +98,20 @@ Function .onInit
 FunctionEnd
 
 Section
-    !insertmacro wails.setShellContext
-
     !insertmacro wails.webview2runtime
 
     SetOutPath $INSTDIR
     
     !insertmacro wails.files
 
+    # Installers up to v0.31.2 put the shortcuts in the all-users folders.
+    SetShellVarContext all
+    Delete "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk"
+    Delete "$DESKTOP\${INFO_PRODUCTNAME}.lnk"
+
+    # The installer runs as admin, for which wails.setShellContext would select the all-users
+    # folders. Zen is installed into the user's profile, so its shortcuts belong there too.
+    SetShellVarContext current
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
     CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
@@ -113,7 +119,7 @@ Section
 SectionEnd
 
 Section "uninstall" 
-    !insertmacro wails.setShellContext
+    SetShellVarContext current # The shortcuts and Zen's data are in the user's profile.
 
     ExecWait 'Taskkill /F /IM "${PRODUCT_EXECUTABLE}" /T' ; Kill the running application if any
 

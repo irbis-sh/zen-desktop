@@ -128,7 +128,6 @@ func NewApp(appConfig *config.Config, startOnDomReady bool) (*App, error) {
 // ServiceStartup finishes initialization. Wails calls it once, when the application starts.
 func (a *App) ServiceStartup(context.Context, application.ServiceOptions) error {
 	a.frontendEvents = newFrontendEvents(a.desktop.app.Event)
-	a.config.RunMigrations()
 
 	su, err := selfupdate.NewSelfUpdater(a.config, a.frontendEvents)
 	if err != nil {

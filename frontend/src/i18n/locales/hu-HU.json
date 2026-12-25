@@ -174,9 +174,9 @@
     "placeholder": "Ide írd az egyéni szabályaidat..."
   },
   "hideToMenuBarOnClose": {
-    "description": "Az ablak bezárásakor eltűnik a Dock ikonja. A Zen tovább fut.",
-    "label": "Elrejtés a menüsávra bezáráskor",
-    "saveError": "A menüsáv beállítása nem módosítható: {{error}}"
+    "description": "Az ablak bezárásakor a Zen a Dock helyett a menüsoron marad.",
+    "label": "Megjelenítés a menüsoron",
+    "saveError": "A menüsor beállítása nem módosítható: {{error}}"
   },
   "settings": {
     "about": {

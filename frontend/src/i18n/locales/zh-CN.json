@@ -174,8 +174,8 @@
     "placeholder": "在此添加您的自定义规则..."
   },
   "hideToMenuBarOnClose": {
-    "description": "关闭窗口时隐藏程序坞图标。Zen 会继续运行。",
-    "label": "关闭窗口时隐藏到菜单栏",
+    "description": "关闭窗口后，Zen 会保留在菜单栏中，而不是程序坞中。",
+    "label": "在菜单栏中显示",
     "saveError": "无法更改菜单栏设置：{{error}}"
   },
   "settings": {

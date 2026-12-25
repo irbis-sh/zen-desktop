@@ -185,6 +185,58 @@ func TestIsLikelyUserNavigation(t *testing.T) {
 	}
 }
 
+func TestIsServiceWorkerNavigation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		headers map[string]string
+		want    bool
+	}{
+		{
+			name:    "page load passed on by a service worker",
+			headers: map[string]string{"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "navigate"},
+			want:    true,
+		},
+		{
+			name:    "page load passed on by a service worker in Firefox",
+			headers: map[string]string{"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "same-origin"},
+			want:    true,
+		},
+		{
+			name:    "document navigation",
+			headers: map[string]string{"Sec-Fetch-Dest": "document", "Sec-Fetch-Mode": "navigate"},
+			want:    false,
+		},
+		{
+			name:    "XHR",
+			headers: map[string]string{"Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors"},
+			want:    false,
+		},
+		{
+			name:    "worker script",
+			headers: map[string]string{"Sec-Fetch-Dest": "worker", "Sec-Fetch-Mode": "same-origin"},
+			want:    false,
+		},
+		{
+			name:    "no fetch metadata",
+			headers: nil,
+			want:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := newRequest(t, http.MethodGet, tt.headers)
+			if got := fetchmeta.IsServiceWorkerNavigation(req); got != tt.want {
+				t.Errorf("IsServiceWorkerNavigation() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func newRequest(t *testing.T, method string, headers map[string]string) *http.Request {
 	t.Helper()
 
