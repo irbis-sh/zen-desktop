@@ -187,7 +187,8 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	}
 	d := a.desktop
 	d.menuBar.Store(enabled)
-	d.setTrayVisible(enabled)
+	// On the main thread, so that creating the item cannot interleave with showProtection.
+	application.InvokeSync(func() { d.setTrayVisible(enabled) })
 	return nil
 }
 
