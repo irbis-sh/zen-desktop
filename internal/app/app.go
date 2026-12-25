@@ -321,7 +321,7 @@ func (a *App) StartProxy() (err error) {
 
 	a.proxyOn = true
 
-	a.desktop.setProtectionLabel(true)
+	a.desktop.showProtection(true)
 
 	if trustCaveat != nil {
 		a.frontendEvents.OnCASystemTrustUnavailable(trustCaveat)
@@ -467,7 +467,7 @@ func (a *App) StopProxy() (err error) {
 	a.proxy = nil
 	a.proxyOn = false
 
-	a.desktop.setProtectionLabel(false)
+	a.desktop.showProtection(false)
 
 	return nil
 }
