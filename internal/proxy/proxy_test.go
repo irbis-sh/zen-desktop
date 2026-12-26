@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -268,6 +269,263 @@ func TestTunnelClosesBothOnUpstreamReset(t *testing.T) {
 		t.Fatalf("client read = %v, want EOF", err)
 	}
 }
+
+// TestStopClosesTunnels checks both ends of a tunnel. The client and the server send
+// nothing, so only the proxy can end it.
+func TestStopClosesTunnels(t *testing.T) {
+	t.Parallel()
+
+	upstreamClosed := make(chan struct{})
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		conn.Read(make([]byte, 1))
+		close(upstreamClosed)
+	})
+
+	p := newTestProxy(t, nil)
+	_, br, resp := connectThrough(t, serveTestProxy(t, p), upstream)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+
+	if err := p.Stop(); err != nil {
+		t.Fatalf("stop proxy: %v", err)
+	}
+
+	checkClosed(t, br)
+	receive(t, upstreamClosed, "upstream connection still open after Stop")
+}
+
+// TestCancelEndsHalfClosedTunnel covers Stop reaching a tunnel whose client has sent its
+// EOF and whose server stays silent. Closing the client's side doesn't end that one: the
+// tunnel only reads from the server.
+func TestCancelEndsHalfClosedTunnel(t *testing.T) {
+	t.Parallel()
+
+	// Through a Proxy, neither end could tell whether the tunnel had ended, so the test
+	// calls tunnel itself.
+	client, clientSide := tcpPair(t)
+	upstream, upstreamSide := tcpPair(t)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, http.MethodConnect, "upstream.example:443", nil)
+	done := make(chan struct{})
+	go func() {
+		tunnel(clientSide, req, func(context.Context, string, string) (net.Conn, error) { return upstreamSide, nil })
+		close(done)
+	}()
+
+	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("close write: %v", err)
+	}
+	if _, err := upstream.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("upstream read = %v, want EOF", err)
+	}
+
+	cancel()
+	receive(t, done, "tunnel still open after the cancel")
+}
+
+// TestStopClosesMITMSessions covers a session that has served a request and is idle, as
+// a browser's usually is when the user turns Zen off.
+func TestStopClosesMITMSessions(t *testing.T) {
+	t.Parallel()
+
+	p, addr := startLocalEndpointProxy(t, noopFilter{}, nil)
+	conn := mitmHandshake(t, addr, localTestHost+":443", localTestHost)
+
+	req, err := http.NewRequest(http.MethodGet, "https://"+localTestHost+"/", nil)
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	roundTrip(t, conn, req)
+
+	if err := p.Stop(); err != nil {
+		t.Fatalf("stop proxy: %v", err)
+	}
+
+	checkClosed(t, conn)
+}
+
+// TestStopAbortsRequestsInFlight checks that Stop drops a request that is waiting for
+// its response, without waiting for it. An error page would blame the network.
+func TestStopAbortsRequestsInFlight(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		scheme      string
+		http2       bool
+		startServer func(http.Handler) *httptest.Server
+	}{
+		{"plain HTTP", "http", false, httptest.NewServer},
+		{"MITM", "https", false, httptest.NewTLSServer},
+		{"MITM over HTTP/2", "https", true, httptest.NewTLSServer},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handling := make(chan struct{}, 1)
+			srv := tt.startServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				handling <- struct{}{}
+				<-r.Context().Done()
+			}))
+			// Close waits for the handler, which a regression would leave running.
+			t.Cleanup(func() {
+				srv.CloseClientConnections()
+				srv.Close()
+			})
+
+			p, target := newUpstreamTestProxy(t, srv)
+			client := proxyClient(t, serveTestProxy(t, p))
+			transport := client.Transport.(*http.Transport)
+			transport.ForceAttemptHTTP2 = tt.http2
+			transport.TLSClientConfig = &tls.Config{
+				InsecureSkipVerify: true, // #nosec G402 -- the MITM certificate is self-signed on purpose; trust is not under test.
+			}
+
+			status := make(chan int, 1) // 0 if the request failed
+			go func() {
+				resp, err := client.Get(tt.scheme + "://" + target + "/")
+				if err != nil {
+					status <- 0
+					return
+				}
+				resp.Body.Close()
+				status <- resp.StatusCode
+			}()
+			receive(t, handling, "request never reached the server")
+
+			if err := p.Stop(); err != nil {
+				t.Fatalf("stop proxy: %v", err)
+			}
+
+			if got := receive(t, status, "request still in flight after Stop"); got != 0 {
+				t.Fatalf("status = %d, want no response", got)
+			}
+		})
+	}
+}
+
+// TestStopClosesConnectionsBeforeCancel checks the order that keeps a plain-HTTP client from
+// getting an error page: its connection is closed before its request is cancelled.
+func TestStopClosesConnectionsBeforeCancel(t *testing.T) {
+	t.Parallel()
+
+	f := newWaitingFilter()
+	p := newTestProxy(t, nil)
+	p.filter = f
+	conn := dialProxy(t, serveTestProxy(t, p))
+	if _, err := io.WriteString(conn, "GET http://upstream.example/ HTTP/1.1\r\nHost: upstream.example\r\n\r\n"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	receive(t, f.handling, "request never reached the filter")
+
+	stopServing := p.stopServing
+	p.stopServing = func() {
+		checkClosed(t, conn)
+		stopServing()
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatalf("stop proxy: %v", err)
+	}
+}
+
+// TestStopCancelsMITMRequestWithUnreadBody covers an upload that Stop interrupts. Until the
+// body has been read, net/http doesn't notice that an HTTP/1.1 client's connection closed,
+// so the request has to be cancelled as well.
+func TestStopCancelsMITMRequestWithUnreadBody(t *testing.T) {
+	t.Parallel()
+
+	f := newWaitingFilter()
+	p := newTestProxy(t, nil)
+	p.filter = f
+	p.certGenerator = selfSignedCertGenerator{}
+	conn := mitmHandshake(t, serveTestProxy(t, p), upstreamTestHost+":443", upstreamTestHost)
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: "+upstreamTestHost+"\r\nContent-Length: 1\r\n\r\n"); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+	receive(t, f.handling, "request never reached the filter")
+
+	if err := p.Stop(); err != nil {
+		t.Fatalf("stop proxy: %v", err)
+	}
+
+	receive(t, f.cancelled, "request still running after Stop")
+	checkClosed(t, conn)
+}
+
+// TestStopDuringDialSendsNoResponse covers a client whose upstream connection is still
+// being opened. A 502 would blame the server.
+func TestStopDuringDialSendsNoResponse(t *testing.T) {
+	t.Parallel()
+
+	const target = "upstream.example:80"
+	tests := []struct {
+		name string
+		send func(t *testing.T, conn net.Conn)
+	}{
+		{"tunnel", func(t *testing.T, conn net.Conn) { writeConnect(t, conn, target) }},
+		{"WebSocket", func(t *testing.T, conn net.Conn) { writeUpgrade(t, conn, "http://"+target+"/", true) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dialing := make(chan struct{}, 1)
+			p := newTestProxy(t, &net.Resolver{
+				PreferGo: true,
+				Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+					select {
+					case dialing <- struct{}{}:
+					default:
+					}
+					<-ctx.Done()
+					return nil, ctx.Err()
+				},
+			})
+			p.addTransparentHost("upstream.example")
+
+			conn := dialProxy(t, serveTestProxy(t, p))
+			tt.send(t, conn)
+			receive(t, dialing, "proxy never dialled the server")
+
+			if err := p.Stop(); err != nil {
+				t.Fatalf("stop proxy: %v", err)
+			}
+
+			checkClosed(t, conn)
+		})
+	}
+}
+
+// TestHijackAfterStopClosesConnection covers a CONNECT that the proxy takes over while
+// Stop runs: too late for the server to close its connection, and after the cancel.
+func TestHijackAfterStopClosesConnection(t *testing.T) {
+	t.Parallel()
+
+	p, _ := startLocalEndpointProxy(t, noopFilter{}, nil)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	srv := httptest.NewUnstartedServer(p)
+	srv.Config.BaseContext = func(net.Listener) context.Context { return ctx }
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	conn := dialProxy(t, srv.Listener.Addr().String())
+	writeConnect(t, conn, localTestHost+":443")
+
+	// The proxy may get as far as the 200.
+	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("connection still open")
+	}
+}
+
+// upstreamTestHost is a name that httptest's certificate covers. A CONNECT to a server's IP
+// address would be tunnelled rather than MITM'd.
+const upstreamTestHost = "upstream.example.com"
 
 // localTestHost stands in for the local endpoint hostname. It sits under the
 // reserved .test TLD, so a regression that sends it down a real tunnel can only
@@ -656,6 +914,19 @@ func newTestProxy(t *testing.T, resolver *net.Resolver) *Proxy {
 	return p
 }
 
+// newUpstreamTestProxy returns a Proxy that MITMs, without starting it, and target, an
+// address on upstreamTestHost that reaches srv through p.
+func newUpstreamTestProxy(t *testing.T, srv *httptest.Server) (p *Proxy, target string) {
+	t.Helper()
+
+	p = newTestProxy(t, (&fakeDNS{}).resolver())
+	p.certGenerator = selfSignedCertGenerator{}
+	if srv.Certificate() != nil {
+		p.requestTransport.TLSClientConfig = &tls.Config{RootCAs: certPoolOf(srv)}
+	}
+	return p, fmt.Sprintf("%s:%d", upstreamTestHost, srv.Listener.Addr().(*net.TCPAddr).Port)
+}
+
 // localEndpointBody is what the local endpoint handler installed by
 // startLocalEndpointProxy answers every request with.
 const localEndpointBody = "served locally"
@@ -732,35 +1003,49 @@ func mitmGet(t *testing.T, proxyAddr, target, serverName string) (int, string) {
 func mitmDo(t *testing.T, proxyAddr, target string, req *http.Request) (int, string) {
 	t.Helper()
 
+	return roundTrip(t, mitmHandshake(t, proxyAddr, target, req.URL.Hostname()), req)
+}
+
+// roundTrip sends req on conn and returns the status and body of the response.
+func roundTrip(t *testing.T, conn io.ReadWriter, req *http.Request) (int, string) {
+	t.Helper()
+
+	if err := req.Write(conn); err != nil {
+		t.Fatalf("write request: %v", err)
+	}
+
+	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		t.Fatalf("read response: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	return resp.StatusCode, string(body)
+}
+
+// mitmHandshake CONNECTs to target through the proxy at proxyAddr, completes the MITM TLS
+// handshake with serverName, and returns the TLS connection.
+func mitmHandshake(t *testing.T, proxyAddr, target, serverName string) *tls.Conn {
+	t.Helper()
+
 	conn, _, resp := connectThrough(t, proxyAddr, target)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 
 	tlsConn := tls.Client(conn, &tls.Config{
-		ServerName:         req.URL.Hostname(),
+		ServerName:         serverName,
 		InsecureSkipVerify: true, // #nosec G402 -- the MITM certificate is self-signed on purpose; trust is not under test.
 	})
 	if err := tlsConn.Handshake(); err != nil {
 		t.Fatalf("TLS handshake: %v", err)
 	}
-
-	if err := req.Write(tlsConn); err != nil {
-		t.Fatalf("write request: %v", err)
-	}
-
-	tunnelled, err := http.ReadResponse(bufio.NewReader(tlsConn), req)
-	if err != nil {
-		t.Fatalf("read response: %v", err)
-	}
-	defer tunnelled.Body.Close()
-
-	body, err := io.ReadAll(tunnelled.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
-
-	return tunnelled.StatusCode, string(body)
+	return tlsConn
 }
 
 // startTestProxy starts a proxy and returns its address. configure, if non-nil, may
@@ -819,26 +1104,8 @@ func proxyClient(t *testing.T, addr string) *http.Client {
 func connectThrough(t *testing.T, proxyAddr, target string) (net.Conn, *bufio.Reader, *http.Response) {
 	t.Helper()
 
-	conn, err := net.DialTimeout("tcp", proxyAddr, backstopTimeout)
-	if err != nil {
-		t.Fatalf("dial proxy: %v", err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
-		t.Fatalf("set deadline: %v", err)
-	}
-
-	req := &http.Request{
-		Method: http.MethodConnect,
-		// Opaque rather than Path: Request.Write only emits the authority form that
-		// CONNECT requires when the URL carries no path.
-		URL:    &url.URL{Opaque: target},
-		Host:   target,
-		Header: make(http.Header),
-	}
-	if err := req.Write(conn); err != nil {
-		t.Fatalf("write CONNECT: %v", err)
-	}
+	conn := dialProxy(t, proxyAddr)
+	req := writeConnect(t, conn, target)
 
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, req)
@@ -894,6 +1161,24 @@ func (blockEverythingFilter) HandleRequest(*http.Request, process.Info) (*http.R
 		Header:     make(http.Header),
 		Body:       io.NopCloser(strings.NewReader(blockedBody)),
 	}, nil
+}
+
+// waitingFilter holds a request until its context ends. It takes a single request.
+type waitingFilter struct {
+	noopFilter
+	handling  chan struct{} // closed when the request arrives
+	cancelled chan struct{} // closed when the request's context ends
+}
+
+func newWaitingFilter() waitingFilter {
+	return waitingFilter{handling: make(chan struct{}), cancelled: make(chan struct{})}
+}
+
+func (f waitingFilter) HandleRequest(req *http.Request, _ process.Info) (*http.Response, error) {
+	close(f.handling)
+	<-req.Context().Done()
+	close(f.cancelled)
+	return &http.Response{StatusCode: http.StatusNoContent}, nil
 }
 
 // unusedCertGenerator satisfies NewProxy's non-nil check. Certificates are only
@@ -956,6 +1241,67 @@ func readHTTP2(client *http.Client, url string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("got %s, want HTTP/2", resp.Proto)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
+}
+
+// writeConnect sends a CONNECT to target, and returns it for reading the response.
+func writeConnect(t *testing.T, conn io.Writer, target string) *http.Request {
+	t.Helper()
+
+	req := &http.Request{
+		Method: http.MethodConnect,
+		// Opaque rather than Path: Request.Write only emits the authority form that
+		// CONNECT requires when the URL carries no path.
+		URL:    &url.URL{Opaque: target},
+		Host:   target,
+		Header: make(http.Header),
+	}
+	if err := req.Write(conn); err != nil {
+		t.Fatalf("write CONNECT: %v", err)
+	}
+	return req
+}
+
+// dialProxy returns a new connection to the proxy at addr. Its reads and writes fail after
+// backstopTimeout.
+func dialProxy(t *testing.T, addr string) net.Conn {
+	t.Helper()
+
+	conn, err := net.DialTimeout("tcp", addr, backstopTimeout)
+	if err != nil {
+		t.Fatalf("dial proxy: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(backstopTimeout)); err != nil {
+		t.Fatalf("set deadline: %v", err)
+	}
+	return conn
+}
+
+// receive returns the next value from ch, or the zero value once ch is closed. If neither
+// arrives in time, it fails the test with the message failure. It gives up well before
+// backstopTimeout, when the test connections' deadlines would end a connection or a
+// request that the proxy left open.
+func receive[T any](t *testing.T, ch <-chan T, failure string) T {
+	t.Helper()
+
+	select {
+	case v := <-ch:
+		return v
+	case <-time.After(backstopTimeout / 2):
+		t.Fatal(failure)
+		panic("unreachable")
+	}
+}
+
+// checkClosed fails the test unless the connection r reads from was closed. The connection
+// needs a read deadline.
+func checkClosed(t *testing.T, r io.Reader) {
+	t.Helper()
+
+	n, err := r.Read(make([]byte, 1))
+	if n > 0 || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("read = %d, %v, want a closed connection", n, err)
+	}
 }
 
 // startTunnelUpstream starts a server that accepts one connection, passes it to serve,
