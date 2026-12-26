@@ -41,5 +41,13 @@
       "title": "Hiba történt",
       "message": "A Zen belső hibába ütközött az oldal feldolgozása közben. Az újrapróbálkozás segíthet."
     }
+  },
+  "tray": {
+    "protectionOn": "Védelem bekapcsolva",
+    "protectionOff": "Védelem kikapcsolva",
+    "open": "Megnyitás",
+    "start": "Indítás",
+    "stop": "Leállítás",
+    "quit": "Kilépés"
   }
 }

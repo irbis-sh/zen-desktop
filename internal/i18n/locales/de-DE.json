@@ -41,5 +41,13 @@
       "title": "Etwas ist schiefgelaufen",
       "message": "Bei der Verarbeitung dieser Seite ist in Zen ein interner Fehler aufgetreten. Ein erneuter Versuch könnte helfen."
     }
+  },
+  "tray": {
+    "protectionOn": "Schutz ist aktiv",
+    "protectionOff": "Schutz ist inaktiv",
+    "open": "Öffnen",
+    "start": "Starten",
+    "stop": "Stoppen",
+    "quit": "Beenden"
   }
 }

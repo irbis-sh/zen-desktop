@@ -41,5 +41,13 @@
       "title": "出现错误",
       "message": "Zen 在处理此页面时遇到内部错误。重试可能会有所帮助。"
     }
+  },
+  "tray": {
+    "protectionOn": "保护已开启",
+    "protectionOff": "保护已关闭",
+    "open": "打开",
+    "start": "启动",
+    "stop": "停止",
+    "quit": "退出"
   }
 }

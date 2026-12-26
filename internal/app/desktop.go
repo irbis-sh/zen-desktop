@@ -12,6 +12,7 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/autostart"
 	"github.com/irbis-sh/zen-desktop/internal/config"
 	"github.com/irbis-sh/zen-desktop/internal/constants"
+	"github.com/irbis-sh/zen-desktop/internal/i18n"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -40,8 +41,10 @@ type desktop struct {
 	window *application.WebviewWindow
 	// status is the disabled line at the top of the tray menu.
 	status     *application.MenuItem
+	open       *application.MenuItem
 	protection *application.MenuItem
-	// protectionOn is whether the protection item reads "Stop".
+	quit       *application.MenuItem
+	// protectionOn is the state the tray shows. It can lag behind App.proxyOn.
 	protectionOn atomic.Bool
 	// hideOnClose is whether closing the window hides it instead of quitting.
 	hideOnClose bool
@@ -158,10 +161,11 @@ func Run(zen *App, assets fs.FS, hidden bool) error {
 func (a *App) setupTray() {
 	d := a.desktop
 	menu := d.app.Menu.New()
-	d.status = menu.Add("Protection is off").SetEnabled(false)
+	// refreshTray sets the labels.
+	d.status = menu.Add("").SetEnabled(false)
 	menu.AddSeparator()
-	menu.Add("Open").OnClick(func(*application.Context) { d.showWindow() })
-	d.protection = menu.Add("Start").OnClick(func(*application.Context) {
+	d.open = menu.Add("").OnClick(func(*application.Context) { d.showWindow() })
+	d.protection = menu.Add("").OnClick(func(*application.Context) {
 		// Decided by what the label showed, so a second click during a slow start
 		// or stop repeats the first instead of undoing it.
 		if d.protectionOn.Load() {
@@ -171,8 +175,9 @@ func (a *App) setupTray() {
 		}
 	})
 	menu.AddSeparator()
-	menu.Add("Quit").OnClick(func(*application.Context) { d.app.Quit() })
+	d.quit = menu.Add("").OnClick(func(*application.Context) { d.app.Quit() })
 	d.trayMenu = menu
+	d.refreshTray()
 
 	// macOS only has the item while the menu bar setting is on.
 	if runtime.GOOS != "darwin" || d.menuBar.Load() {
@@ -187,9 +192,17 @@ func (a *App) SetHideToMenuBarOnClose(enabled bool) error {
 	}
 	d := a.desktop
 	d.menuBar.Store(enabled)
-	// On the main thread, so that creating the item cannot interleave with showProtection.
+	// On the main thread, so that creating the item cannot interleave with refreshTray.
 	application.InvokeSync(func() { d.setTrayVisible(enabled) })
 	return nil
+}
+
+// SetLocale saves the locale and applies it to the tray.
+func (a *App) SetLocale(locale string) error {
+	err := a.config.SetLocale(locale)
+	// Even after a failed save, because the locale has changed in memory.
+	application.InvokeAsync(a.desktop.refreshTray)
+	return err
 }
 
 func (a *App) onSecondInstanceLaunch(data application.SecondInstanceData) {
@@ -282,22 +295,29 @@ func setTrayIcon(tray *application.SystemTray, on bool) {
 
 // showProtection updates the tray's icon and menu for whether protection is on.
 func (d *desktop) showProtection(on bool) {
-	if d.protection == nil {
-		return
-	}
-	status, label := "Protection is off", "Start"
-	if on {
-		status, label = "Protection is on", "Stop"
-	}
 	// Proxy transitions hold proxyMu. The native quit hook can be waiting for that lock.
 	application.InvokeAsync(func() {
-		d.status.SetLabel(status)
-		d.protection.SetLabel(label)
 		d.protectionOn.Store(on)
-		if d.tray != nil {
-			setTrayIcon(d.tray, on)
-		}
+		d.refreshTray()
 	})
+}
+
+// refreshTray updates the tray's icon and menu labels for protectionOn and the current
+// locale. Call it on the main thread, so that updates cannot interleave.
+func (d *desktop) refreshTray() {
+	on := d.protectionOn.Load()
+	statusKey, protectionKey := "tray.protectionOff", "tray.start"
+	if on {
+		statusKey, protectionKey = "tray.protectionOn", "tray.stop"
+	}
+	l := i18n.Current()
+	d.status.SetLabel(l.T(statusKey))
+	d.open.SetLabel(l.T("tray.open"))
+	d.protection.SetLabel(l.T(protectionKey))
+	d.quit.SetLabel(l.T("tray.quit"))
+	if d.tray != nil {
+		setTrayIcon(d.tray, on)
+	}
 }
 
 func parseLaunchArgs(args []string) (start, hidden bool) {

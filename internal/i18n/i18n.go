@@ -1,5 +1,5 @@
 // Package i18n translates the text that Go renders for the user, such as the
-// block page and the proxy error page.
+// block page, the proxy error page and the tray menu.
 //
 // The catalogues in locales/ are separate from the frontend's because go:embed
 // can't reach files outside this package's directory.
@@ -52,7 +52,7 @@ type Catalogue struct {
 
 // T returns the translation for key. It falls back to en-US if the key is
 // missing, and to the key itself if en-US doesn't have it either, so that a gap
-// shows up on the page rather than as a blank.
+// shows up as the key rather than as a blank.
 func (c *Catalogue) T(key string) string {
 	if s, ok := c.messages[key]; ok {
 		return s
@@ -74,8 +74,8 @@ func SetLocale(locale string) {
 	current.Store(resolve(locale))
 }
 
-// Current returns the catalogue for the locale the user picked. Call it once
-// per rendered page so that a locale change can't mix two languages on one page.
+// Current returns the catalogue for the locale the user picked. Call it once per
+// page or menu so that a locale change can't mix two languages in one.
 func Current() *Catalogue {
 	return current.Load()
 }

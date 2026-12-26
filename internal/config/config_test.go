@@ -7,7 +7,7 @@ import (
 	"github.com/irbis-sh/zen-desktop/internal/i18n"
 )
 
-// TestLocaleReachesI18n checks that the browser pages follow the locale the user
+// TestLocaleReachesI18n checks that text from Go follows the locale the user
 // picks, both when it changes and after a restart.
 func TestLocaleReachesI18n(t *testing.T) {
 	prevConfigDir := ConfigDir

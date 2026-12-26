@@ -41,5 +41,13 @@
       "title": "Une erreur s'est produite",
       "message": "Zen a rencontré une erreur interne lors du traitement de cette page. Réessayer pourrait résoudre le problème."
     }
+  },
+  "tray": {
+    "protectionOn": "Protection activée",
+    "protectionOff": "Protection désactivée",
+    "open": "Ouvrir",
+    "start": "Démarrer",
+    "stop": "Arrêter",
+    "quit": "Quitter"
   }
 }

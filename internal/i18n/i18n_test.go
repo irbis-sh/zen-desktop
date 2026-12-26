@@ -41,7 +41,7 @@ func TestBareLocalesPointToCatalogues(t *testing.T) {
 }
 
 // TestCataloguesMatchFrontend fails when a locale is added to the frontend but
-// not here, which would otherwise leave the browser pages in English for it.
+// not here, which would otherwise leave text from Go in English for it.
 func TestCataloguesMatchFrontend(t *testing.T) {
 	t.Parallel()
 

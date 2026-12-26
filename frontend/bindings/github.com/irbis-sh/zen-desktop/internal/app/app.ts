@@ -86,6 +86,13 @@ export function SetHideToMenuBarOnClose(enabled: boolean): $CancellablePromise<v
 }
 
 /**
+ * SetLocale saves the locale and applies it to the tray.
+ */
+export function SetLocale(locale: string): $CancellablePromise<void> {
+    return $Call.ByID(3762517745, locale);
+}
+
+/**
  * SetWindowTheme sets the Windows title bar's theme, which would otherwise follow the OS.
  * It does nothing on other systems.
  */
