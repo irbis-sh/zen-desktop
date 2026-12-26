@@ -123,7 +123,7 @@
     },
     "connect": {
       "caNote": "Beim ersten Start fordert Zen Sie möglicherweise auf, ein lokales Root-CA-Zertifikat zu installieren. Dies ermöglicht HTTPS-Filterung, damit Zen Werbung und Tracker auf allen Websites blockieren kann. Alles geschieht lokal – <strong>keine Daten verlassen jemals Ihr Gerät</strong>.<br />Technische Details finden Sie auf unserem GitHub.",
-      "description": "Alles ist eingerichtet. Drücken Sie \"Start\", um Zens umfassenden Netzwerkschutz zu aktivieren.",
+      "description": "Alles ist eingerichtet. Drücken Sie \"Starten\", um Zens umfassenden Netzwerkschutz zu aktivieren.",
       "donateText": "Und erwägen Sie eine Spende auf:",
       "socialText": "Wenn Sie möchten, schauen Sie sich unsere sozialen Medien an:",
       "title": "Alles bereit!"
