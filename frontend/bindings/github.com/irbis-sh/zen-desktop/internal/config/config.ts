@@ -191,6 +191,9 @@ export function SetKeyStorage(storage: $models.KeyStorageType): $CancellableProm
     return $Call.ByID(2748952975, storage);
 }
 
+/**
+ * SetLocale only saves the locale and sets it for i18n; App.SetLocale also updates the tray.
+ */
 export function SetLocale(l: string): $CancellablePromise<void> {
     return $Call.ByID(2644553701, l);
 }

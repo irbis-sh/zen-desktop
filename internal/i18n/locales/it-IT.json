@@ -41,5 +41,13 @@
       "title": "Qualcosa è andato storto",
       "message": "Zen ha riscontrato un errore interno durante l'elaborazione di questa pagina. Riprovare potrebbe aiutare."
     }
+  },
+  "tray": {
+    "protectionOn": "Protezione attiva",
+    "protectionOff": "Protezione disattivata",
+    "open": "Apri",
+    "start": "Avvia",
+    "stop": "Ferma",
+    "quit": "Esci"
   }
 }

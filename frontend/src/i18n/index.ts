@@ -1,7 +1,8 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 
-import { GetLocale, SetLocale } from 'wails/config/config';
+import { SetLocale } from 'wails/app/app';
+import { GetLocale } from 'wails/config/config';
 
 import deDE from './locales/de-DE.json';
 import enUS from './locales/en-US.json';

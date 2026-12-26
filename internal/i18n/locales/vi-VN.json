@@ -41,5 +41,13 @@
       "title": "Đã xảy ra lỗi",
       "message": "Zen gặp lỗi nội bộ khi xử lý trang này. Thử lại có thể giúp khắc phục."
     }
+  },
+  "tray": {
+    "protectionOn": "Bảo vệ đang bật",
+    "protectionOff": "Bảo vệ đang tắt",
+    "open": "Mở",
+    "start": "Bắt đầu",
+    "stop": "Dừng",
+    "quit": "Thoát"
   }
 }

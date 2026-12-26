@@ -41,5 +41,13 @@
       "title": "發生錯誤",
       "message": "Zen 在處理此頁面時發生內部錯誤。重試或許能解決問題。"
     }
+  },
+  "tray": {
+    "protectionOn": "保護已開啟",
+    "protectionOff": "保護已關閉",
+    "open": "開啟 Zen",
+    "start": "啟動",
+    "stop": "停止",
+    "quit": "結束"
   }
 }

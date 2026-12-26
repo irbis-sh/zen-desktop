@@ -41,5 +41,13 @@
       "title": "Bir şeyler ters gitti",
       "message": "Zen bu sayfayı işlerken dahili bir hatayla karşılaştı. Yeniden denemek işe yarayabilir."
     }
+  },
+  "tray": {
+    "protectionOn": "Koruma açık",
+    "protectionOff": "Koruma kapalı",
+    "open": "Zen'i aç",
+    "start": "Başlat",
+    "stop": "Durdur",
+    "quit": "Çıkış"
   }
 }

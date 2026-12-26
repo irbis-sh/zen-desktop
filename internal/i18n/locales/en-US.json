@@ -41,5 +41,13 @@
       "title": "Something went wrong",
       "message": "Zen hit an internal error while processing this page. Retrying might help."
     }
+  },
+  "tray": {
+    "protectionOn": "Protection is on",
+    "protectionOff": "Protection is off",
+    "open": "Open",
+    "start": "Start",
+    "stop": "Stop",
+    "quit": "Quit"
   }
 }

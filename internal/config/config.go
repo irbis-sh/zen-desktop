@@ -532,11 +532,12 @@ func (c *Config) GetLocale() string {
 	return c.Locale
 }
 
+// SetLocale only saves the locale and sets it for i18n; App.SetLocale also updates the tray.
 func (c *Config) SetLocale(l string) error {
 	return c.update(func() error {
 		c.Locale = l
 		// Before the save rather than after, so that a failed save leaves the
-		// pages matching the in-memory locale, which the frontend already shows.
+		// text matching the in-memory locale, which the frontend already shows.
 		i18n.SetLocale(l)
 		return nil
 	})
