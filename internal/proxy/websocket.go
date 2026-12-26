@@ -44,9 +44,8 @@ func (p *Proxy) proxyWebsocketTLS(w http.ResponseWriter, req *http.Request) {
 }
 
 // hijackAndTunnelWebsocket takes over the client's connection, opens one to the upstream
-// with dial, and passes the handshake and then the frames between the two. It dials with
-// req's context. After the hijack, that context ends when the handler returns, which is
-// after the dial.
+// with dial, and passes the handshake and then the frames between the two. req's context
+// has to end on Stop, even after the hijack.
 func hijackAndTunnelWebsocket(w http.ResponseWriter, req *http.Request, dial func(ctx context.Context, network, addr string) (net.Conn, error)) {
 	hj, ok := w.(http.Hijacker)
 	if !ok {
@@ -63,10 +62,19 @@ func hijackAndTunnelWebsocket(w http.ResponseWriter, req *http.Request, dial fun
 	targetConn, err := dial(req.Context(), "tcp", req.URL.Host)
 	if err != nil {
 		log.Printf("dialing websocket backend(%s): %v", redacted.Redacted(req.URL.Host), err)
-		clientConn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
+		// If Stop cancelled the dial, a 502 would blame the server.
+		if req.Context().Err() == nil {
+			clientConn.Write([]byte("HTTP/1.1 502 Bad Gateway\r\n\r\n"))
+		}
 		return
 	}
 	defer targetConn.Close()
+	// The client's side goes first: closing the other fails the handshake, which would
+	// answer the client with a 502.
+	defer context.AfterFunc(req.Context(), func() {
+		clientConn.Close()
+		targetConn.Close()
+	})()
 
 	if err := websocketHandshake(req, targetConn, clientConn); err != nil {
 		return
