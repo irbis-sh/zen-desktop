@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 )
@@ -71,6 +72,98 @@ func TestWebsocketPassesUpstreamEOFToClient(t *testing.T) {
 	}
 }
 
+// TestStopClosesWebsockets covers both ways a WebSocket reaches the proxy: over plain
+// HTTP, and inside a MITM session.
+func TestStopClosesWebsockets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		startServer func(http.Handler) *httptest.Server
+		connect     func(t *testing.T, proxyAddr, target string) *bufio.Reader
+	}{
+		{"plain HTTP", httptest.NewServer, func(t *testing.T, proxyAddr, target string) *bufio.Reader {
+			return websocketUpgrade(t, dialProxy(t, proxyAddr), "http://"+target+"/", true)
+		}},
+		{"MITM", httptest.NewTLSServer, func(t *testing.T, proxyAddr, target string) *bufio.Reader {
+			return websocketUpgrade(t, mitmHandshake(t, proxyAddr, target, upstreamTestHost), "https://"+target+"/", false)
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			upstreamEnded := make(chan struct{})
+			srv := tt.startServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				answerOrEcho(w, r)
+				close(upstreamEnded)
+			}))
+			t.Cleanup(srv.Close)
+			p, target := newUpstreamTestProxy(t, srv)
+			br := tt.connect(t, serveTestProxy(t, p), target)
+
+			if err := p.Stop(); err != nil {
+				t.Fatalf("stop proxy: %v", err)
+			}
+
+			checkClosed(t, br)
+			receive(t, upstreamEnded, "upstream connection still open after Stop")
+		})
+	}
+}
+
+// TestStopEndsWebsocketHandshake covers a server that never answers the upgrade. The proxy
+// is then only reading from the server, so closing the client's side isn't enough. The
+// client must not get a 502 for the handshake that Stop cut short.
+func TestStopEndsWebsocketHandshake(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		startServer func(http.Handler) *httptest.Server
+		sendUpgrade func(t *testing.T, proxyAddr, target string) net.Conn
+	}{
+		{"plain HTTP", httptest.NewServer, func(t *testing.T, proxyAddr, target string) net.Conn {
+			conn := dialProxy(t, proxyAddr)
+			writeUpgrade(t, conn, "http://"+target+"/", true)
+			return conn
+		}},
+		{"MITM", httptest.NewTLSServer, func(t *testing.T, proxyAddr, target string) net.Conn {
+			conn := mitmHandshake(t, proxyAddr, target, upstreamTestHost)
+			writeUpgrade(t, conn, "https://"+target+"/", false)
+			return conn
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handling := make(chan struct{})
+			upstreamEnded := make(chan struct{})
+			srv := tt.startServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				close(handling)
+				<-r.Context().Done()
+				close(upstreamEnded)
+			}))
+			// Close waits for the handler, which a regression would leave running.
+			t.Cleanup(func() {
+				srv.CloseClientConnections()
+				srv.Close()
+			})
+			p, target := newUpstreamTestProxy(t, srv)
+			conn := tt.sendUpgrade(t, serveTestProxy(t, p), target)
+			receive(t, handling, "upgrade never reached the server")
+
+			if err := p.Stop(); err != nil {
+				t.Fatalf("stop proxy: %v", err)
+			}
+
+			receive(t, upstreamEnded, "upstream connection still open after Stop")
+			checkClosed(t, conn)
+		})
+	}
+}
+
 // startCannedUpstream starts a server that accepts one connection, reads a request
 // from it, and answers with reply in a single write. It returns the server's address.
 func startCannedUpstream(t *testing.T, reply string) string {
@@ -105,6 +198,24 @@ func startCannedUpstream(t *testing.T, reply string) string {
 func websocketUpgrade(t *testing.T, conn io.ReadWriter, target string, viaProxy bool) *bufio.Reader {
 	t.Helper()
 
+	req := writeUpgrade(t, conn, target, viaProxy)
+
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		t.Fatalf("read handshake response: %v", err)
+	}
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
+	}
+	return br
+}
+
+// writeUpgrade sends the upgrade request described at websocketUpgrade, and returns it for
+// reading the response.
+func writeUpgrade(t *testing.T, conn io.Writer, target string, viaProxy bool) *http.Request {
+	t.Helper()
+
 	req, err := http.NewRequest(http.MethodGet, target, nil)
 	if err != nil {
 		t.Fatalf("build request: %v", err)
@@ -118,14 +229,5 @@ func websocketUpgrade(t *testing.T, conn io.ReadWriter, target string, viaProxy 
 	if err := write(conn); err != nil {
 		t.Fatalf("write request: %v", err)
 	}
-
-	br := bufio.NewReader(conn)
-	resp, err := http.ReadResponse(br, req)
-	if err != nil {
-		t.Fatalf("read handshake response: %v", err)
-	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusSwitchingProtocols)
-	}
-	return br
+	return req
 }

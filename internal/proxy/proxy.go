@@ -55,6 +55,7 @@ type Proxy struct {
 	certGenerator      certGenerator
 	port               int
 	server             *http.Server
+	stopServing        context.CancelFunc // ends the context of every request; set by Start
 	requestTransport   *http.Transport
 	requestClient      *http.Client
 	unfilteredClient   *http.Client // like requestClient, but dials with netDialer
@@ -155,6 +156,13 @@ func (p *Proxy) Start() (int, error) {
 		// included, and would truncate large downloads and long-lived streams.
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+
+	// Cancelling this context ends the context of every request, including the CONNECTs and
+	// WebSockets, whose connections are hijacked. See Stop.
+	servingCtx, stopServing := context.WithCancel(context.Background())
+	p.server.BaseContext = func(net.Listener) context.Context { return servingCtx }
+	p.stopServing = stopServing
+
 	listener, err := net.Listen("tcp", fmt.Sprintf("%s:%d", "127.0.0.1", p.port))
 	if err != nil {
 		return 0, fmt.Errorf("listen: %v", err)
@@ -171,37 +179,32 @@ func (p *Proxy) Start() (int, error) {
 	return actualPort, nil
 }
 
-// Stop stops the proxy.
+// Stop stops the proxy. It closes every client connection, including tunnels and
+// WebSockets, without waiting for the requests in flight. Some of those may still be
+// ending when Stop returns.
 func (p *Proxy) Stop() error {
-	err := p.shutdownServer()
+	var err error
+	if p.server != nil {
+		// A browser would keep using a connection left open after the user turned Zen off,
+		// and this proxy and its filter would keep serving it. Close skips the hijacked
+		// ones: the code that hijacks a connection also closes it when the request's
+		// context is cancelled.
+		//
+		// Close comes first. It stops accepting connections, so clients can't reconnect to
+		// this proxy, and it closes the others before the cancel fails their requests, so
+		// clients don't get an error page.
+		err = p.server.Close()
+		p.stopServing()
+	}
 
-	// Shutdown only closes inbound connections, and runs first so that requests still in
-	// flight cannot return an upstream connection to the pool after it has been drained.
-	// Left alone, those connections and their read and write goroutines outlive the proxy
-	// until idleConnTimeout.
+	// Left alone, idle upstream connections and their read and write goroutines outlive
+	// the proxy until idleConnTimeout. A request that is only now ending can still leave
+	// one behind.
 	p.requestClient.CloseIdleConnections()
 	p.unfilteredClient.CloseIdleConnections()
 
 	if err != nil {
-		return fmt.Errorf("shut down server: %v", err)
-	}
-
-	return nil
-}
-
-func (p *Proxy) shutdownServer() error {
-	if p.server == nil {
-		return nil
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	if err := p.server.Shutdown(ctx); err != nil {
-		// As per documentation:
-		// Shutdown does not attempt to close nor wait for hijacked connections such as WebSockets. The caller of Shutdown should separately notify such long-lived connections of shutdown and wait for them to close, if desired. See RegisterOnShutdown for a way to register shutdown notification functions.
-		// TODO: implement websocket shutdown
-		return fmt.Errorf("server shutdown: %w", err)
+		return fmt.Errorf("close server: %w", err)
 	}
 
 	return nil
@@ -328,6 +331,16 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		return
 	}
 	defer clientConn.Close()
+	// Everything below runs on ctx rather than on connReq's own context, which Stop cancels.
+	// ctx ends only once clientConn is closed, so whatever fails because of Stop can't send
+	// the client an error.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	defer context.AfterFunc(connReq.Context(), func() {
+		clientConn.Close()
+		cancel()
+	})()
+	connReq = connReq.WithContext(ctx)
 
 	host, _, err := net.SplitHostPort(connReq.Host)
 	if err != nil {
@@ -421,6 +434,9 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	srv := &http.Server{
 		Handler:   handler,
 		TLSConfig: tlsConfig,
+		// Closing clientConn doesn't end every request: over HTTP/1.1, the server doesn't
+		// notice while a request body is unread, or after a WebSocket's hijack.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 		ConnState: func(_ net.Conn, state http.ConnState) {
 			if state == http.StateClosed {
 				ln.Close()
@@ -582,6 +598,9 @@ func tunnel(w net.Conn, r *http.Request, dial func(ctx context.Context, network,
 		return
 	}
 	defer remoteConn.Close()
+	// On Stop, proxyConnect closes only the client's side. If the client has already sent
+	// its EOF, the tunnel is left reading from the server, which may stay silent.
+	defer context.AfterFunc(r.Context(), func() { remoteConn.Close() })()
 
 	if _, err := w.Write([]byte("HTTP/1.1 200 OK\r\n\r\n")); err != nil {
 		log.Printf("writing 200 OK to client(%s): %v", redacted.Redacted(r.Host), err)
