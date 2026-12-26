@@ -27,7 +27,7 @@ type Request struct {
 	// parameters from it.
 	Query url.Values
 	// thirdParty is true when the request is known to be third-party, whatever its
-	// Sec-Fetch-Site header says. When it is false, the header decides.
+	// headers say. When it is false, ThirdPartyModifier decides from the headers.
 	thirdParty bool
 	// originalHost is set by WithHost to the host it replaced, whose CNAME chain
 	// the new host comes from. It is empty for an ordinary request.

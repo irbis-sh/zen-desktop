@@ -836,6 +836,13 @@ func TestUserActivatedNavigation(t *testing.T) {
 		"Sec-Fetch-Dest": []string{"document"},
 		"Sec-Fetch-Mode": []string{"navigate"},
 	}
+	// What Safari sends for a link clicked on another site. It has no Sec-Fetch-User, so
+	// it looks the same as a script-driven page load.
+	crossSiteNavigationHeaders := http.Header{
+		"Sec-Fetch-Dest": []string{"document"},
+		"Sec-Fetch-Mode": []string{"navigate"},
+		"Sec-Fetch-Site": []string{"cross-site"},
+	}
 	documentExceptionRules := []string{`||example.com^`, `@@||example.com^$document`}
 
 	tests := []struct {
@@ -864,6 +871,25 @@ func TestUserActivatedNavigation(t *testing.T) {
 			rules:     []string{`||example.com^`},
 			url:       "https://example.com/",
 			headers:   scriptNavigationHeaders,
+			wantBlock: true,
+		},
+		{
+			name:    "third-party block rule does not block link clicked in Safari",
+			rules:   []string{`||example.com^$third-party`},
+			url:     "https://example.com/",
+			headers: crossSiteNavigationHeaders,
+		},
+		{
+			name:    "third-party rule with all does not block cross-site page load",
+			rules:   []string{`||example.com^$all,third-party`},
+			url:     "https://example.com/",
+			headers: crossSiteNavigationHeaders,
+		},
+		{
+			name:      "third-party exception does not cancel block rule on cross-site page load",
+			rules:     []string{`||example.com^`, `@@||example.com^$third-party`},
+			url:       "https://example.com/",
+			headers:   crossSiteNavigationHeaders,
 			wantBlock: true,
 		},
 		{
