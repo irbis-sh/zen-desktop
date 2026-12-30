@@ -635,8 +635,8 @@ func TestExceptionConditions(t *testing.T) {
 			wantURL: "https://example.com/?id=1",
 		},
 		{
-			// $domain is read from the Referer, so on a clicked navigation it names the page the
-			// click came from. AdGuard does the same; uBO checks the page being opened and would block.
+			// On a page load, $domain checks the page the click came from as well as the page being
+			// opened. uBO checks only the opened page and would block.
 			name:  "scoped exception cancels document primary on navigation from its domain",
 			rules: []string{`||tracker.example^$document`, `@@||tracker.example^$domain=a.com`},
 			url:   "https://tracker.example/",

@@ -112,6 +112,46 @@ func TestDomainModifier(t *testing.T) {
 	})
 }
 
+func TestDomainModifierOnPageLoad(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		modifier string
+		dest     string
+		want     bool
+	}{
+		{"linking site", "domain=linking.com", "document", true},
+		{"opened page", "domain=opened.com", "document", true},
+		{"opened page with any suffix", "domain=opened.*", "document", true},
+		{"opened page by regexp", `domain=/^opened\./`, "document", true},
+		{"neither", "domain=other.com", "document", false},
+		{"inverted linking site", "domain=~linking.com", "document", false},
+		{"inverted opened page", "domain=~opened.com", "document", false},
+		{"inverted neither", "domain=~other.com", "document", true},
+		{"target of a frame", "domain=opened.com", "iframe", false},
+		{"inverted target of a frame", "domain=~opened.com", "iframe", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			m := newDomainModifier(t, tt.modifier)
+			req := &http.Request{
+				URL: &url.URL{Scheme: "https", Host: "opened.com"},
+				Header: http.Header{
+					"Referer":        []string{"https://linking.com/"},
+					"Sec-Fetch-Dest": []string{tt.dest},
+				},
+			}
+			if got := m.ShouldMatchReq(NewRequest(req)); got != tt.want {
+				t.Errorf("ShouldMatchReq() with %q = %t, want %t", tt.modifier, got, tt.want)
+			}
+		})
+	}
+}
+
 func newDomainModifier(t *testing.T, domain string) DomainModifier {
 	t.Helper()
 	m := DomainModifier{}

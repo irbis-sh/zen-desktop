@@ -95,6 +95,17 @@ func TestPatternlessRemoveParam(t *testing.T) {
 			headers: http.Header{"Referer": []string{"https://other.com/"}},
 		},
 		{
+			name:  "domain of the opened page on a clicked link",
+			rules: []string{`$removeparam=si,doc,domain=youtu.be`},
+			url:   "https://youtu.be/x?si=1&t=2",
+			headers: http.Header{
+				"Referer":        []string{"https://www.reddit.com/"},
+				"Sec-Fetch-Dest": []string{"document"},
+			},
+			wantURL:     "https://youtu.be/x?t=2",
+			wantApplied: []string{`$removeparam=si,doc,domain=youtu.be`},
+		},
+		{
 			name:        "content type met",
 			rules:       []string{`$doc,removeparam=a`},
 			url:         "https://example.com/?a=1&b=2",
