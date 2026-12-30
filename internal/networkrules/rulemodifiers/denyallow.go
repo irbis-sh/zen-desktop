@@ -9,7 +9,7 @@ import (
 
 // DenyAllowModifier implements the denyallow modifier, which keeps a rule from
 // applying to requests to the listed domains and their subdomains. Unlike
-// $domain, it checks where a request goes, not the page it comes from.
+// $domain, it checks only where a request goes, never the page it comes from.
 type DenyAllowModifier struct {
 	// suffixes holds each domain with a leading dot, such as ".example.com".
 	suffixes []string

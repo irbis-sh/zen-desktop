@@ -3,6 +3,7 @@ package rulemodifiers
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 )
 
@@ -12,18 +13,20 @@ func TestNewRequest(t *testing.T) {
 	tests := []struct {
 		name      string
 		referer   string
-		wantHost  string
-		wantOK    bool
-		wantLabel string
+		dest      string
+		wantHosts []domainHost
 	}{
-		{"valid Referer", "https://www.example.co.uk/page", "www.example.co.uk", true, "example"},
-		{"Referer with port", "https://example.com:8443/", "example.com", true, "example"},
-		{"IPv6 Referer", "https://[::1]:8080/", "::1", true, ""},
-		{"no Referer", "", "request.example.com", true, "example"},
-		{"Referer without scheme", "example.com/page", "", true, ""},
-		{"unparsable Referer", "https://example.com:abc/", "", false, ""},
-		{"Referer is a public suffix", "https://co.uk/", "co.uk", true, ""},
-		{"Referer without a dot", "http://localhost/", "localhost", true, ""},
+		{"valid Referer", "https://www.example.co.uk/page", "script", []domainHost{{"www.example.co.uk", "example"}}},
+		{"Referer with port", "https://example.com:8443/", "script", []domainHost{{"example.com", "example"}}},
+		{"IPv6 Referer", "https://[::1]:8080/", "script", []domainHost{{"::1", ""}}},
+		{"no Referer", "", "script", []domainHost{{"request.example.com", "example"}}},
+		{"Referer without scheme", "example.com/page", "script", []domainHost{{"", ""}}},
+		{"unparsable Referer", "https://example.com:abc/", "script", nil},
+		{"Referer is a public suffix", "https://co.uk/", "script", []domainHost{{"co.uk", ""}}},
+		{"Referer without a dot", "http://localhost/", "script", []domainHost{{"localhost", ""}}},
+		{"page load", "https://other.org/", "document", []domainHost{{"other.org", "other"}, {"request.example.com", "example"}}},
+		{"page load without a Referer", "", "document", []domainHost{{"request.example.com", "example"}}},
+		{"page load with unparsable Referer", "https://example.com:abc/", "document", nil},
 	}
 
 	for _, tt := range tests {
@@ -32,16 +35,14 @@ func TestNewRequest(t *testing.T) {
 
 			req := &http.Request{
 				URL:    &url.URL{Scheme: "https", Host: "request.example.com:8443"},
-				Header: http.Header{},
+				Header: http.Header{"Sec-Fetch-Dest": []string{tt.dest}},
 			}
 			if tt.referer != "" {
 				req.Header.Set("Referer", tt.referer)
 			}
 
-			got := NewRequest(req)
-			if got.sourceHost != tt.wantHost || got.sourceHostOK != tt.wantOK || got.sourceLabel != tt.wantLabel {
-				t.Errorf("NewRequest() = (%q, %t, %q), want (%q, %t, %q)",
-					got.sourceHost, got.sourceHostOK, got.sourceLabel, tt.wantHost, tt.wantOK, tt.wantLabel)
+			if got := NewRequest(req).domainHosts; !slices.Equal(got, tt.wantHosts) {
+				t.Errorf("NewRequest().domainHosts = %q, want %q", got, tt.wantHosts)
 			}
 		})
 	}

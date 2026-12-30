@@ -51,21 +51,18 @@ func (m *DomainModifier) Parse(modifier string) error {
 }
 
 func (m *DomainModifier) ShouldMatchReq(req Request) bool {
-	if !req.sourceHostOK {
+	if len(req.domainHosts) == 0 {
 		return false
 	}
 
-	matches := false
-	for _, entry := range m.entries {
-		if entry.matches(req) {
-			matches = true
-			break
+	for _, host := range req.domainHosts {
+		for _, entry := range m.entries {
+			if entry.matches(host) {
+				return !m.inverted
+			}
 		}
 	}
-	if m.inverted {
-		return !matches
-	}
-	return matches
+	return m.inverted
 }
 
 // ShouldMatchRes reports whether m matches res.
@@ -110,14 +107,14 @@ func (m *domainModifierEntry) Parse(entry string) error {
 	return nil
 }
 
-func (m *domainModifierEntry) matches(req Request) bool {
+func (m *domainModifierEntry) matches(host domainHost) bool {
 	switch {
 	case m.suffix != "":
-		return req.sourceHost == m.suffix[1:] || strings.HasSuffix(req.sourceHost, m.suffix)
+		return host.name == m.suffix[1:] || strings.HasSuffix(host.name, m.suffix)
 	case m.label != "":
-		return req.sourceLabel == m.label
+		return host.label == m.label
 	case m.regexp != nil:
-		return m.regexp.MatchString(req.sourceHost)
+		return m.regexp.MatchString(host.name)
 	default:
 		return false
 	}
