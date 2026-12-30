@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -37,6 +38,11 @@ func (p *Proxy) proxyWebsocketTLS(w http.ResponseWriter, req *http.Request) {
 		defer cancel()
 		if err := conn.HandshakeContext(ctx); err != nil {
 			rawConn.Close()
+			// Other TLS errors may be down to Go's hello, which ordinary requests use only
+			// after the client's own, so they don't show that the address can't be MITM'd.
+			if certErr := (*tls.CertificateVerificationError)(nil); errors.As(err, &certErr) {
+				p.addTransparentAddr(addr)
+			}
 			return nil, err
 		}
 		return conn, nil

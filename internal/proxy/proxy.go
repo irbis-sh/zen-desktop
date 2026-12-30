@@ -64,8 +64,8 @@ type Proxy struct {
 	route              RouteFunc
 	localHost          string
 	localHandler       http.Handler
-	transparentHosts   []string
-	transparentHostsMu sync.RWMutex
+	transparentAddrs   map[string]struct{} // host:port, as in the CONNECT request
+	transparentAddrsMu sync.RWMutex
 
 	// cnames returns host's CNAME chain. It is nil without a resolver.
 	cnames func(ctx context.Context, host string) []string
@@ -92,13 +92,14 @@ func NewProxy(filter filter, certGenerator certGenerator, port int, route RouteF
 	}
 
 	p := &Proxy{
-		filter:        filter,
-		certGenerator: certGenerator,
-		port:          port,
-		route:         route,
-		localHost:     localHost,
-		localHandler:  localHandler,
-		cnames:        cnames,
+		filter:           filter,
+		certGenerator:    certGenerator,
+		port:             port,
+		route:            route,
+		localHost:        localHost,
+		localHandler:     localHandler,
+		transparentAddrs: make(map[string]struct{}),
+		cnames:           cnames,
 	}
 
 	p.netDialer = &net.Dialer{
@@ -351,7 +352,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	// The local-endpoint check runs before every path that could tunnel:
 	// a tunnel would dial the hostname for real, and nothing out there
 	// answers for it. Checking first also keeps a TLS failure that lands the
-	// host on transparentHosts from silently breaking the endpoint until
+	// address on transparentAddrs from silently breaking the endpoint until
 	// restart.
 	isLocal := p.isLocalEndpoint(host)
 
@@ -360,7 +361,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		return
 	}
 
-	if !isLocal && (!p.shouldMITM(host) || net.ParseIP(host) != nil) {
+	if !isLocal && (p.isTransparent(connReq.Host) || net.ParseIP(host) != nil) {
 		// TODO: implement upstream certificate sniffing
 		// https://docs.mitmproxy.org/stable/concepts-howmitmproxyworks/#complication-1-whats-the-remote-hostname
 		tunnel(clientConn, connReq, p.dial)
@@ -390,9 +391,15 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	)
 	if !isLocal {
 		hello, err := readClientHello(clientConn)
+		if errors.Is(err, errNotTLS) {
+			// Not a reason to stop MITM'ing the host. A web page can make the browser send
+			// such bytes to any host and port, with a WebRTC TURN server URL for example.
+			tunnelNonTLS(clientConn, connReq, p.dial, hello)
+			return
+		}
 		tlsClientConn = newReplayConn(clientConn, hello)
-		// A read error needs no handling here: the handshake below reads the same bytes
-		// and reports any problem itself.
+		// Any other read error needs no handling here: the handshake below reads the same
+		// bytes and reports the problem itself.
 		if err == nil {
 			upstream = p.mirroringTransport(hello)
 			// A request still in flight when the client hangs up can return its connection
@@ -406,14 +413,18 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 	defer tlsConn.Close()
 
 	// Perform the TLS handshake manually so we can capture TLS errors
-	// and add the host to transparentHosts before entering the server loop.
-	// The local endpoint is exempt: an entry for it is dead weight (isLocal
-	// overrides transparentHosts), and because the endpoint never stops being
-	// MITM'd, repeated failures would keep appending it without bound.
+	// and add the address to transparentAddrs before entering the server loop.
+	// The local endpoint isn't added: it is always MITM'd (see isLocal), so an
+	// entry would have no effect and the log line would be wrong.
+	//
+	// Nor is a name with a trailing dot, or a web page could load a blocked host
+	// unfiltered by adding a dot to its name. The handshake for such a name fails in
+	// browsers: Chromium and Firefox send the dot in the ClientHello, which crypto/tls
+	// rejects, while Safari rejects the dot in the certificate. Refusing the CONNECT
+	// instead would not help: Safari then goes on to the PAC script's DIRECT.
 	if err := tlsConn.HandshakeContext(context.Background()); err != nil {
-		if !isLocal && isTLSError(err) {
-			log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
-			p.addTransparentHost(host)
+		if !isLocal && !strings.HasSuffix(host, ".") && isTLSError(err) {
+			p.addTransparentAddr(connReq.Host)
 		}
 		log.Printf("TLS handshake(%s): %v", redacted.Redacted(connReq.Host), err)
 		return
@@ -428,7 +439,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 		// block Zen's own assets.
 		handler = p.localHandler
 	} else {
-		handler = p.connectHandler(connReq, host, ln, processInfo, upstream)
+		handler = p.connectHandler(connReq, ln, processInfo, upstream)
 	}
 
 	srv := &http.Server{
@@ -451,7 +462,7 @@ func (p *Proxy) proxyConnect(w http.ResponseWriter, connReq *http.Request, proce
 }
 
 // connectHandler returns an http.Handler that processes requests on a CONNECT-tunnelled TLS connection.
-func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleConnListener, processInfo process.Info, upstream http.RoundTripper) http.Handler {
+func (p *Proxy) connectHandler(connReq *http.Request, ln *singleConnListener, processInfo process.Info, upstream http.RoundTripper) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		req.URL.Host = connReq.Host
 		req.URL.Scheme = "https"
@@ -526,8 +537,7 @@ func (p *Proxy) connectHandler(connReq *http.Request, host string, ln *singleCon
 		roundTripMutex.Unlock()
 		if err != nil {
 			if isTLSError(err) {
-				log.Printf("adding %s to ignored hosts", redacted.Redacted(host))
-				p.addTransparentHost(host)
+				p.addTransparentAddr(connReq.Host)
 			}
 			log.Printf("roundtrip(%s): %v", redacted.Redacted(connReq.Host), err)
 			writeUpstreamError(w, req, err)
@@ -566,26 +576,26 @@ func (p *Proxy) isLocalEndpoint(host string) bool {
 	return p.localHandler != nil && strings.EqualFold(host, p.localHost)
 }
 
-// shouldMITM returns true if the host should be MITM'd.
-func (p *Proxy) shouldMITM(host string) bool {
-	p.transparentHostsMu.RLock()
-	defer p.transparentHostsMu.RUnlock()
+// isTransparent reports whether an earlier TLS failure exempted addr from MITM.
+func (p *Proxy) isTransparent(addr string) bool {
+	p.transparentAddrsMu.RLock()
+	defer p.transparentAddrsMu.RUnlock()
 
-	for _, transparentHost := range p.transparentHosts {
-		if host == transparentHost || strings.HasSuffix(host, "."+transparentHost) {
-			return false
-		}
-	}
-
-	return true
+	_, ok := p.transparentAddrs[addr]
+	return ok
 }
 
-// addTransparentHost adds a host to the list of hosts that should be MITM'd.
-func (p *Proxy) addTransparentHost(host string) {
-	p.transparentHostsMu.Lock()
-	defer p.transparentHostsMu.Unlock()
+// addTransparentAddr stops the proxy from MITM'ing further connections to addr, a
+// host:port. It covers neither other ports nor subdomains: a web page can make TLS fail
+// on a port of its choice, such as https://example.com:80, and that must not turn off
+// filtering for the rest of the site.
+func (p *Proxy) addTransparentAddr(addr string) {
+	log.Printf("no longer MITM'ing %s", redacted.Redacted(addr))
 
-	p.transparentHosts = append(p.transparentHosts, host)
+	p.transparentAddrsMu.Lock()
+	defer p.transparentAddrsMu.Unlock()
+
+	p.transparentAddrs[addr] = struct{}{}
 }
 
 // tunnel tunnels the connection between the client and the remote server
@@ -604,6 +614,27 @@ func tunnel(w net.Conn, r *http.Request, dial func(ctx context.Context, network,
 
 	if _, err := w.Write([]byte("HTTP/1.1 200 OK\r\n\r\n")); err != nil {
 		log.Printf("writing 200 OK to client(%s): %v", redacted.Redacted(r.Host), err)
+		return
+	}
+
+	linkBidirectionalTunnel(w, remoteConn)
+}
+
+// tunnelNonTLS tunnels the connection of a client that sent something other than TLS after
+// its CONNECT was answered with a 200. The bytes already read from the client, consumed, go
+// to the remote server first.
+func tunnelNonTLS(w net.Conn, r *http.Request, dial func(ctx context.Context, network, addr string) (net.Conn, error), consumed []byte) {
+	remoteConn, err := dial(r.Context(), "tcp", r.Host) // #nosec G704 -- this is a proxy; forwarding connections is its purpose
+	if err != nil {
+		log.Printf("dialing remote(%s): %v", redacted.Redacted(r.Host), err)
+		return
+	}
+	defer remoteConn.Close()
+	// As in tunnel.
+	defer context.AfterFunc(r.Context(), func() { remoteConn.Close() })()
+
+	if _, err := remoteConn.Write(consumed); err != nil {
+		log.Printf("writing to remote(%s): %v", redacted.Redacted(r.Host), err)
 		return
 	}
 
@@ -733,8 +764,7 @@ func headerContains(h http.Header, name, value string) bool {
 	return false
 }
 
-// isTLSError reports whether err is a TLS protocol error. The proxy treats these
-// as a signal that a host cannot be MITM'd and should be tunnelled transparently.
+// isTLSError reports whether err is a TLS protocol error.
 func isTLSError(err error) bool {
 	return strings.Contains(err.Error(), "tls: ")
 }

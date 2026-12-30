@@ -50,7 +50,7 @@ const (
 // page for browser navigations, a plain-text 502 otherwise.
 func writeUpstreamError(w http.ResponseWriter, req *http.Request, err error) {
 	if isTLSError(err) {
-		// connectHandler adds hosts that fail TLS to the transparent list, which
+		// connectHandler adds addresses that fail TLS to transparentAddrs, which
 		// only takes effect on a fresh CONNECT. Close the client connection so a
 		// retry cannot reuse the intercepted session and reconnects unfiltered.
 		// Go's HTTP/2 server translates this header into a GOAWAY frame.
@@ -95,10 +95,10 @@ func classifyUpstreamError(err error) errorKind {
 		return errorKindReset
 	case isTLSError(err):
 		// writeUpstreamError closes the client connection on TLS errors, and
-		// connectHandler puts the host on the transparent list, so a retry over a
+		// connectHandler adds the address to transparentAddrs, so a retry over a
 		// fresh CONNECT reconnects without interception. errorPage.tls.message
 		// says "may" rather than "will": the plain-HTTP path serves it without a
-		// transparent-list entry.
+		// transparentAddrs entry.
 		return errorKindTLS
 	default:
 		return errorKindUnreachable
