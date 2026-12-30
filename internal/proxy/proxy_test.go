@@ -301,29 +301,43 @@ func TestStopClosesTunnels(t *testing.T) {
 func TestCancelEndsHalfClosedTunnel(t *testing.T) {
 	t.Parallel()
 
-	// Through a Proxy, neither end could tell whether the tunnel had ended, so the test
-	// calls tunnel itself.
-	client, clientSide := tcpPair(t)
-	upstream, upstreamSide := tcpPair(t)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	req := httptest.NewRequestWithContext(ctx, http.MethodConnect, "upstream.example:443", nil)
-	done := make(chan struct{})
-	go func() {
-		tunnel(clientSide, req, func(context.Context, string, string) (net.Conn, error) { return upstreamSide, nil })
-		close(done)
-	}()
-
-	if err := client.(*net.TCPConn).CloseWrite(); err != nil {
-		t.Fatalf("close write: %v", err)
+	type dialFunc = func(ctx context.Context, network, addr string) (net.Conn, error)
+	tests := []struct {
+		name   string
+		tunnel func(w net.Conn, r *http.Request, dial dialFunc)
+	}{
+		{"tunnel", tunnel},
+		{"non-TLS client", func(w net.Conn, r *http.Request, dial dialFunc) { tunnelNonTLS(w, r, dial, nil) }},
 	}
-	if _, err := upstream.Read(make([]byte, 1)); err != io.EOF {
-		t.Fatalf("upstream read = %v, want EOF", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	cancel()
-	receive(t, done, "tunnel still open after the cancel")
+			// Through a Proxy, neither end could tell whether the tunnel had ended, so the
+			// test calls the tunnel function itself.
+			client, clientSide := tcpPair(t)
+			upstream, upstreamSide := tcpPair(t)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			req := httptest.NewRequestWithContext(ctx, http.MethodConnect, "upstream.example:443", nil)
+			done := make(chan struct{})
+			go func() {
+				tt.tunnel(clientSide, req, func(context.Context, string, string) (net.Conn, error) { return upstreamSide, nil })
+				close(done)
+			}()
+
+			if err := client.(*net.TCPConn).CloseWrite(); err != nil {
+				t.Fatalf("close write: %v", err)
+			}
+			if _, err := upstream.Read(make([]byte, 1)); err != io.EOF {
+				t.Fatalf("upstream read = %v, want EOF", err)
+			}
+
+			cancel()
+			receive(t, done, "tunnel still open after the cancel")
+		})
+	}
 }
 
 // TestStopClosesMITMSessions covers a session that has served a request and is idle, as
@@ -485,7 +499,7 @@ func TestStopDuringDialSendsNoResponse(t *testing.T) {
 					return nil, ctx.Err()
 				},
 			})
-			p.addTransparentHost("upstream.example")
+			p.addTransparentAddr(target)
 
 			conn := dialProxy(t, serveTestProxy(t, p))
 			tt.send(t, conn)
@@ -520,6 +534,149 @@ func TestHijackAfterStopClosesConnection(t *testing.T) {
 	// The proxy may get as far as the 200.
 	if _, err := io.Copy(io.Discard, conn); errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatal("connection still open")
+	}
+}
+
+// TestRejectedCertificateTunnelsAddress covers a client that pins its server's certificate:
+// it rejects Zen's, and its next connection must reach the server.
+func TestRejectedCertificateTunnelsAddress(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(answerOrEcho))
+	t.Cleanup(srv.Close)
+	p, target := newUpstreamTestProxy(t, srv)
+	proxyAddr := serveTestProxy(t, p)
+	pinned := &tls.Config{ServerName: upstreamTestHost, RootCAs: certPoolOf(srv), MinVersion: tls.VersionTLS12}
+
+	conn, br, _ := connectThrough(t, proxyAddr, target)
+	if err := tls.Client(conn, pinned).Handshake(); err == nil {
+		t.Fatal("handshake succeeded, want the client to reject the self-signed leaf")
+	}
+	// The proxy closes the connection once it has recorded the failure.
+	_, _ = io.Copy(io.Discard, br)
+
+	conn, _, _ = connectThrough(t, proxyAddr, target)
+	if err := tls.Client(conn, pinned).Handshake(); err != nil {
+		t.Fatalf("second handshake: %v, want it to reach the server", err)
+	}
+}
+
+// TestUpstreamTLSFailureTunnelsAddress covers a server that doesn't speak TLS on the port.
+func TestUpstreamTLSFailureTunnelsAddress(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(answerOrEcho))
+	t.Cleanup(srv.Close)
+	p, target := newUpstreamTestProxy(t, srv)
+
+	if status, _ := mitmGet(t, serveTestProxy(t, p), target, upstreamTestHost); status != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", status, http.StatusBadGateway)
+	}
+
+	if !p.isTransparent(target) {
+		t.Fatalf("isTransparent(%q) = false, want true", target)
+	}
+}
+
+// TestTransparentAddrIsExact guards against a web page turning off filtering for a site by
+// making TLS fail on a port of its choice.
+func TestTransparentAddrIsExact(t *testing.T) {
+	t.Parallel()
+
+	p := newTestProxy(t, nil)
+	p.addTransparentAddr("www.example.com:80")
+
+	for _, addr := range []string{"www.example.com:443", "sub.www.example.com:80", "example.com:80"} {
+		if p.isTransparent(addr) {
+			t.Errorf("isTransparent(%q) = true, want false", addr)
+		}
+	}
+}
+
+// TestNonTLSClientIsTunnelled covers a client that sends something other than TLS after
+// its CONNECT, as browsers do for ws:// and for WebRTC TURN over TCP. A web page picks the
+// address for both, so they must not affect later connections to it.
+func TestNonTLSClientIsTunnelled(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(answerOrEcho))
+	t.Cleanup(srv.Close)
+	p, target := newUpstreamTestProxy(t, srv)
+
+	conn, _, resp := connectThrough(t, serveTestProxy(t, p), target)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+	websocketEcho(t, conn, "http://"+target+"/", false)
+
+	if p.isTransparent(target) {
+		t.Fatalf("isTransparent(%q) = true, want false", target)
+	}
+}
+
+// TestShortNonTLSOpeningIsTunnelled covers a client that sends less than a TLS record
+// header and then waits for the server, as a SOCKS5 greeting does.
+func TestShortNonTLSOpeningIsTunnelled(t *testing.T) {
+	t.Parallel()
+
+	const greeting, reply = "\x05\x01\x00", "\x05\x00"
+	upstream := startTunnelUpstream(t, func(conn net.Conn) {
+		got := make([]byte, len(greeting))
+		if _, err := io.ReadFull(conn, got); err == nil && string(got) == greeting {
+			io.WriteString(conn, reply)
+		}
+	})
+	_, port, err := net.SplitHostPort(upstream)
+	if err != nil {
+		t.Fatalf("split upstream address: %v", err)
+	}
+
+	p := newTestProxy(t, (&fakeDNS{}).resolver())
+	p.certGenerator = selfSignedCertGenerator{}
+	conn, br, _ := connectThrough(t, serveTestProxy(t, p), net.JoinHostPort(upstreamTestHost, port))
+	if _, err := io.WriteString(conn, greeting); err != nil {
+		t.Fatalf("write greeting: %v", err)
+	}
+
+	got := make([]byte, len(reply))
+	if _, err := io.ReadFull(br, got); err != nil {
+		t.Fatalf("read reply: %v", err)
+	}
+	if string(got) != reply {
+		t.Fatalf("reply = %q, want %q", got, reply)
+	}
+}
+
+// TestTrailingDotIsNotExempted guards against a web page loading a blocked host unfiltered
+// by adding a dot to its name, which makes the handshake with the proxy fail.
+func TestTrailingDotIsNotExempted(t *testing.T) {
+	t.Parallel()
+
+	p := newTestProxy(t, nil)
+	p.certGenerator = selfSignedCertGenerator{}
+
+	// Go's client leaves the dot out of the hello, so it is put in here.
+	hello := goClientHello(t, &tls.Config{ServerName: "blocked.test-", MinVersion: tls.VersionTLS12})
+	dotted := bytes.Replace(hello, []byte("blocked.test-"), []byte("blocked.test."), 1)
+	if bytes.Equal(dotted, hello) {
+		t.Fatal("server name not found in the hello")
+	}
+
+	conn, br, _ := connectThrough(t, serveTestProxy(t, p), "blocked.test.:443")
+	if _, err := conn.Write(dotted); err != nil {
+		t.Fatalf("write hello: %v", err)
+	}
+	answer, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("read answer: %v", err)
+	}
+	const recordTypeAlert = 21
+	if len(answer) == 0 || answer[0] != recordTypeAlert {
+		t.Fatalf("answer = %x, want a TLS alert", answer)
+	}
+
+	if p.isTransparent("blocked.test.:443") {
+		t.Fatal(`isTransparent("blocked.test.:443") = true, want false`)
 	}
 }
 
@@ -559,15 +716,15 @@ func TestLocalEndpointHostIsCaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestLocalEndpointWinsOverTransparentHosts guards the check ordering in proxyConnect:
-// a TLS failure elsewhere can land a host on transparentHosts, and for any other host
+// TestLocalEndpointWinsOverTransparentAddrs guards the check ordering in proxyConnect:
+// a TLS failure elsewhere can land an address on transparentAddrs, and for any other host
 // that means tunnelling from then on. The local endpoint must keep being served - a
 // tunnel would dial the hostname for real and break the endpoint until restart.
-func TestLocalEndpointWinsOverTransparentHosts(t *testing.T) {
+func TestLocalEndpointWinsOverTransparentAddrs(t *testing.T) {
 	t.Parallel()
 
 	p, addr := startLocalEndpointProxy(t, noopFilter{}, nil)
-	p.addTransparentHost(localTestHost)
+	p.addTransparentAddr(localTestHost + ":443")
 
 	body := localEndpointGet(t, addr, localTestHost+":443")
 	if body != localEndpointBody {
@@ -587,11 +744,9 @@ func TestLocalEndpointServedOverPlainHTTP(t *testing.T) {
 	}
 }
 
-// TestLocalEndpointTLSFailureDoesNotDisableMITM pins the transparentHosts exemption:
-// for any other host a failed MITM handshake records the host and tunnels it from
-// then on, which self-limits the list to one entry per host. The endpoint keeps
-// being MITM'd instead, so without the exemption every failed handshake would
-// append another copy of its name.
+// TestLocalEndpointTLSFailureDoesNotDisableMITM pins the transparentAddrs exemption:
+// for any other host a failed MITM handshake records the address and tunnels it from
+// then on. The endpoint must not be recorded and keeps being MITM'd instead.
 func TestLocalEndpointTLSFailureDoesNotDisableMITM(t *testing.T) {
 	t.Parallel()
 
@@ -611,11 +766,8 @@ func TestLocalEndpointTLSFailureDoesNotDisableMITM(t *testing.T) {
 	// proxyConnect closing the connection on return does, so drain until then.
 	_, _ = io.Copy(io.Discard, conn)
 
-	p.transparentHostsMu.RLock()
-	got := append([]string(nil), p.transparentHosts...)
-	p.transparentHostsMu.RUnlock()
-	if len(got) != 0 {
-		t.Fatalf("transparentHosts = %q, want empty: a failed local-endpoint handshake must not record the host", got)
+	if p.isTransparent(localTestHost + ":443") {
+		t.Fatal("a failed handshake put the local endpoint on transparentAddrs")
 	}
 
 	if body := localEndpointGet(t, addr, localTestHost+":443"); body != localEndpointBody {

@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"bufio"
+	"crypto/tls"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -69,6 +71,60 @@ func TestWebsocketPassesUpstreamEOFToClient(t *testing.T) {
 
 	if _, err := br.ReadByte(); err != io.EOF {
 		t.Fatalf("read = %v, want EOF", err)
+	}
+}
+
+// TestWebsocketRejectedCertificateTunnelsAddress covers a server whose certificate Zen rejects but
+// the client accepts, such as a self-signed one. The client's next connection must reach it.
+func TestWebsocketRejectedCertificateTunnelsAddress(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(answerOrEcho))
+	t.Cleanup(srv.Close)
+	p, target := newUpstreamTestProxy(t, srv)
+	p.requestTransport.TLSClientConfig = nil // don't trust srv
+	proxyAddr := serveTestProxy(t, p)
+
+	conn := mitmHandshake(t, proxyAddr, target, upstreamTestHost)
+	req := writeUpgrade(t, conn, "https://"+target+"/", false)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		t.Fatalf("read handshake response: %v", err)
+	}
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadGateway)
+	}
+
+	websocketEcho(t, mitmHandshake(t, proxyAddr, target, upstreamTestHost), "https://"+target+"/", false)
+}
+
+// TestWebsocketRefusedHelloIsNotExempted covers a server that refuses Go's hello. It may
+// still accept the client's, which ordinary requests are sent with, so filtering stays on.
+func TestWebsocketRefusedHelloIsNotExempted(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(answerOrEcho))
+	srv.TLS = &tls.Config{
+		GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+			return nil, errors.New("hello refused")
+		},
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	p, target := newUpstreamTestProxy(t, srv)
+
+	conn := mitmHandshake(t, serveTestProxy(t, p), target, upstreamTestHost)
+	req := writeUpgrade(t, conn, "https://"+target+"/", false)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), req)
+	if err != nil {
+		t.Fatalf("read handshake response: %v", err)
+	}
+	if resp.StatusCode != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusBadGateway)
+	}
+
+	if p.isTransparent(target) {
+		t.Fatalf("isTransparent(%q) = true, want false", target)
 	}
 }
 

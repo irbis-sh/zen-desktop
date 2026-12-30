@@ -189,7 +189,7 @@ func TestUpstreamPathsUseResolver(t *testing.T) {
 	p := newTestProxy(t, (&fakeDNS{}).resolver())
 	p.certGenerator = selfSignedCertGenerator{}
 	p.requestTransport.TLSClientConfig = &tls.Config{RootCAs: certPoolOf(tlsSrv)}
-	p.transparentHosts = []string{"tunnel.example"}
+	p.addTransparentAddr("tunnel.example:" + plainPort)
 	proxyAddr := serveTestProxy(t, p)
 
 	t.Run("plain request", func(t *testing.T) {

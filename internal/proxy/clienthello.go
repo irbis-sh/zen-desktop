@@ -34,17 +34,24 @@ const (
 	maxRecordLen = 1 << 14
 )
 
+var errNotTLS = errors.New("not a TLS handshake")
+
 // readClientHello reads the first TLS record from r, which for a TLS client is the
 // one carrying its ClientHello. The returned bytes are everything read from r, even
-// on error, so the caller can replay them to the TLS server and let it report the
-// failure.
+// on error, so the caller can replay them. The error is errNotTLS if the client opened
+// with something other than a TLS handshake.
 func readClientHello(r io.Reader) ([]byte, error) {
 	hdr := make([]byte, recordHeaderLen)
-	if n, err := io.ReadFull(r, hdr); err != nil {
-		return hdr[:n], err
+	// The first byte is read on its own: a client that doesn't speak TLS may send fewer
+	// bytes than a record header and then wait for an answer.
+	if _, err := io.ReadFull(r, hdr[:1]); err != nil {
+		return nil, err
 	}
 	if hdr[0] != recordTypeHandshake {
-		return hdr, fmt.Errorf("record type %d is not handshake", hdr[0])
+		return hdr[:1], errNotTLS
+	}
+	if n, err := io.ReadFull(r, hdr[1:]); err != nil {
+		return hdr[:1+n], err
 	}
 	length := int(binary.BigEndian.Uint16(hdr[3:]))
 	if length > maxRecordLen {
@@ -143,7 +150,7 @@ var errMirroring = errors.New("mirroring client hello")
 // Once mirroring fails, it dials with Go's hello instead, for that dial and every later
 // one. uTLS cannot mirror every hello against every server, and Go's hello is what Zen
 // sent before mirroring existed. Without the fallback, the failure would reach
-// connectHandler as a TLS error, which stops Zen filtering the host.
+// connectHandler as a TLS error, which stops Zen filtering the address.
 type mirroringDialer struct {
 	dialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	clientHello []byte
